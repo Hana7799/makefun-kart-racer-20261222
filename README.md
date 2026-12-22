@@ -1,7 +1,8 @@
 # 🏮 PASAR MALAM GRAND PRIX
 
-![make.fun](https://img.shields.io/badge/make.fun-best--kart--racer--game--20261222--1600-ffb43a)
-![repo](https://img.shields.io/badge/GitHub-Hana7799%2Fmakefun--kart--racer--20261222-12c2a0)
+[![make.fun · best-kart-racer-game-20261222-1600](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+[![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/Hana7799/makefun-kart-racer-20261222/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
+[![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/Hana7799/makefun-kart-racer-20261222/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 
 **Drift the lantern wharf, outrun 7 rivals, and cross the line first.**
 
