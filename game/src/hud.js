@@ -1,5 +1,6 @@
 // hud.js — everything readable at a glance: race panel (lap, position,
-// timers, cup points), live standings with gaps, item slot, drift-charge
+// timers, cup points), the big Lantern Chain counter, live standings with
+// gaps and chain links, item slot, drift-charge
 // bar, speed, minimap with the shortcut, event banner, and the menu /
 // countdown / podium / cup-standings / champion screens. Dense and
 // labelled on purpose.
@@ -8,6 +9,7 @@ import { roundRect, drawKart } from './render.js';
 import { ITEMS, ITEM_IDS } from './items.js';
 import { LAPS, forwardSpeed } from './karts.js';
 import { TRACKS } from './tracks.js';
+import { nextGate, chainSpeedBonus } from './chain.js';
 
 export function formatTime(seconds) {
   if (!seconds || seconds <= 0) return '--:--.-';
@@ -17,7 +19,7 @@ export function formatTime(seconds) {
 }
 
 function panel(ctx, x, y, w, h, title) {
-  ctx.fillStyle = 'rgba(12,12,34,0.86)';
+  ctx.fillStyle = 'rgba(12,12,34,0.94)';
   roundRect(ctx, x, y, w, h, 13); ctx.fill();
   ctx.strokeStyle = 'rgba(255,210,63,0.75)'; ctx.lineWidth = 2;
   roundRect(ctx, x, y, w, h, 13); ctx.stroke();
@@ -47,8 +49,8 @@ export function drawRaceHud(ctx, race, viewW, viewH, time) {
 
   // Top-left: race identity + lap/position/timers (+ cup points).
   panel(ctx, 14, 12, 322, cup ? 144 : 118,
-    cup ? `🏆 CUP RACE ${race.cup.raceIndex + 1}/5 · ${race.track.name}`
-        : `🏮 PASAR MALAM GP · ${race.track.name}`);
+    cup ? `🏆 CUP RACE ${race.cup.raceIndex + 1}/${TRACKS.length} · ${race.track.name}`
+        : `🏮 LANTERN CHAIN GP · ${race.track.name}`);
   ctx.fillStyle = '#ffffff'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 34px system-ui, sans-serif'; ctx.textAlign = 'left';
   ctx.fillText(`LAP ${Math.min(LAPS, player.lap)}/${LAPS}`, 28, 62);
@@ -70,9 +72,36 @@ export function drawRaceHud(ctx, race, viewW, viewH, time) {
     ctx.fillText(`🏆 CUP PTS ${race.cup.points[player.slot]} · LEADER ${leader.racer.name} ${race.cup.points[leader.slot]}`, 28, 140);
   }
 
+  // Top-centre: the Lantern Chain counter — the mechanic, big and labelled.
+  {
+    const gate = nextGate(race.track, player, race.time);
+    const cw = 356, cx = viewW / 2 - cw / 2;
+    panel(ctx, cx, 12, cw, 74, '');
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = player.chainFlashT > 0 ? '#fff3b0' : '#ffd23f';
+    ctx.font = 'bold 31px system-ui, sans-serif';
+    ctx.fillText(player.chain > 0 ? `🏮 LANTERN CHAIN ×${player.chain}` : '🏮 LANTERN CHAIN ×0', viewW / 2, 38);
+    ctx.fillStyle = gate.gold ? '#7ee83f' : '#ffb3c8';
+    const gateText = gate.gold
+      ? `NEXT GATE ${gate.idx + 1} GOLD ${gate.flipsIn.toFixed(1)}s — DRIFT IT!`
+      : `NEXT GATE ${gate.idx + 1} DARK ${gate.flipsIn.toFixed(1)}s — WAIT / CUT!`;
+    const sub = player.chain > 0
+      ? `+${chainSpeedBonus(player)} SPEED${player.chain >= 3 ? ' · GOLDEN CUT OPEN' : ''} · ${gateText}`
+      : gateText;
+    fitFont(ctx, sub, cw - 24, 14.5);
+    ctx.fillText(sub, viewW / 2, 68);
+    // Chain timer bar: links fade if you stop feeding them.
+    if (player.chain > 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      roundRect(ctx, cx + 18, 78, cw - 36, 5, 3); ctx.fill();
+      ctx.fillStyle = '#ffd23f';
+      roundRect(ctx, cx + 18, 78, (cw - 36) * Math.max(0, Math.min(1, player.chainT / 16)), 5, 3); ctx.fill();
+    }
+  }
+
   // Top-right: live standings, all twelve, with colour chips.
   const sw = 196, sx = viewW - sw - 14;
-  panel(ctx, sx, 12, sw, 32 + 12 * 22, cup ? `🏆 CUP ${race.cup.raceIndex + 1}/5 · LIVE` : '🏁 LIVE STANDINGS');
+  panel(ctx, sx, 12, sw, 32 + 12 * 22, cup ? `🏆 CUP ${race.cup.raceIndex + 1}/${TRACKS.length} · LIVE` : '🏁 LIVE STANDINGS');
   order.forEach((kart, i) => {
     const y = 52 + i * 22;
     if (kart.isPlayer) {
@@ -84,7 +113,7 @@ export function drawRaceHud(ctx, race, viewW, viewH, time) {
     ctx.fillStyle = '#10101e'; ctx.font = 'bold 10.5px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(String(i + 1), sx + 22, y + 0.5);
     ctx.fillStyle = '#ffffff'; ctx.font = 'bold 14px system-ui, sans-serif'; ctx.textAlign = 'left';
-    ctx.fillText(kart.racer.name, sx + 38, y);
+    ctx.fillText(kart.racer.name + (kart.chain ? ` 🏮${kart.chain}` : ''), sx + 38, y);
     ctx.font = '12.5px system-ui, sans-serif'; ctx.fillStyle = '#cfe3ff'; ctx.textAlign = 'right';
     const gap = race.phase === 'countdown' ? 'READY' : i === 0 ? 'LEADER' : `+${Math.max(0, (order[0].total - kart.total) / 46).toFixed(1)}s`;
     ctx.fillText(kart.finished ? formatTime(kart.finishTime) : gap, sx + sw - 12, y);
@@ -100,10 +129,10 @@ export function drawRaceHud(ctx, race, viewW, viewH, time) {
   ctx.font = '34px system-ui, sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(item ? item.icon : '·', 59, viewH - 106);
   ctx.textAlign = 'left'; ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 17px system-ui, sans-serif';
+  fitFont(ctx, item ? item.name : 'NO ITEM — HIT A ? BOX', 158, 17);
   ctx.fillText(item ? item.name : 'NO ITEM — HIT A ? BOX', 102, viewH - 122);
   ctx.font = '14px system-ui, sans-serif'; ctx.fillStyle = '#cfe3ff';
-  ctx.fillText(item ? item.blurb : 'back of the pack draws stronger items', 102, viewH - 100);
+  ctx.fillText(item ? item.blurb : 'back draws stronger items', 102, viewH - 100);
   // Drift charge bar: blue sparks then orange flames.
   const charge = Math.min(1, player.driftCharge / 1.35);
   ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 13px system-ui, sans-serif';
@@ -153,7 +182,7 @@ export function drawRaceHud(ctx, race, viewW, viewH, time) {
   } else if (player.onCut) {
     ctx.fillStyle = '#7ee83f'; ctx.font = 'bold 18px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`⚡ ${race.track.shortcut.label} — CUTTING THE LOOP!`, viewW / 2, viewH - 64);
+    ctx.fillText(`${player.chain >= 3 ? '🏮 GOLDEN CUT' : '⚡'} ${player.cutLabel || race.track.shortcut.label} — CUTTING THE LOOP!`, viewW / 2, viewH - 64);
   }
 
   // Controls strip.
@@ -161,7 +190,7 @@ export function drawRaceHud(ctx, race, viewW, viewH, time) {
   ctx.fillRect(0, viewH - 34, viewW, 34);
   ctx.fillStyle = '#e8ecff'; ctx.font = 'bold 14.5px system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('WASD / ARROWS drive · SHIFT or SPACE drift→boost · E or CLICK use item · P pause · R restart · M mute · 1-5 track · C cup', viewW / 2, viewH - 17);
+  ctx.fillText('WASD / ARROWS drive · SHIFT or SPACE drift→boost · E or CLICK use item · P pause · R restart · M mute · 1-6 track · C cup', viewW / 2, viewH - 17);
 }
 
 function drawMinimap(ctx, race, x, y, w, h) {
@@ -172,10 +201,17 @@ function drawMinimap(ctx, race, x, y, w, h) {
   const oy = y + 24 + (h - 34) / 2 - ((b.minY + b.maxY) / 2) * scale;
   const px = (wx) => ox + wx * scale, py = (wy) => oy + wy * scale;
   ctx.strokeStyle = '#8a6f45'; ctx.lineWidth = 4; ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.moveTo(px(race.track.shortcut.ax), py(race.track.shortcut.ay));
-  ctx.lineTo(px(race.track.shortcut.bx), py(race.track.shortcut.by));
-  ctx.stroke(); ctx.setLineDash([]);
+  for (const cut of race.track.shortcuts) {
+    ctx.beginPath();
+    ctx.moveTo(px(cut.ax), py(cut.ay));
+    ctx.lineTo(px(cut.bx), py(cut.by));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const gate of race.track.gates) {
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath(); ctx.arc(px(gate.x), py(gate.y), 3.2, 0, 7); ctx.fill();
+  }
   ctx.strokeStyle = '#e8ecff'; ctx.lineWidth = 6; ctx.lineJoin = 'round';
   ctx.beginPath();
   race.track.samples.forEach((p, i) => {
@@ -192,7 +228,7 @@ function drawMinimap(ctx, race, x, y, w, h) {
     ctx.strokeStyle = '#10101e'; ctx.lineWidth = 1.6; ctx.stroke();
   }
   ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('⚡ = shortcut', x + 12, y + h - 12);
+  ctx.fillText('⚡ = 2 shortcuts · ● = gates', x + 12, y + h - 12);
 }
 
 export function drawCountdown(ctx, race, viewW, viewH) {
@@ -206,7 +242,7 @@ export function drawCountdown(ctx, race, viewW, viewH) {
   ctx.fillStyle = '#ffd23f'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const cup = race.mode === 'cup' && race.cup;
   const head = cup
-    ? `🏆 CUP RACE ${race.cup.raceIndex + 1}/5 · ${race.track.name} · ${LAPS} LAPS · 12 KARTS`
+    ? `🏆 CUP RACE ${race.cup.raceIndex + 1}/${TRACKS.length} · ${race.track.name} · ${LAPS} LAPS · 12 KARTS`
     : `${race.track.name} · ${LAPS} LAPS · 12 KARTS`;
   fitFont(ctx, head, 436, 21);
   ctx.fillText(head, viewW / 2, 122);
@@ -221,7 +257,7 @@ export function drawCountdown(ctx, race, viewW, viewH) {
   ctx.strokeText(label, viewW / 2, viewH / 2 - 40);
   ctx.fillText(label, viewW / 2, viewH / 2 - 40);
   ctx.font = 'bold 19px system-ui, sans-serif'; ctx.fillStyle = '#ffe9b0';
-  ctx.fillText('Hold W to launch · drift the hairpins · grab a ? box · find the ⚡ shortcut', viewW / 2, viewH / 2 + 26);
+  ctx.fillText('Hold W to launch · 🏮 drift GOLD gates to chain speed · dark gate breaks it · ⚡ 2 shortcuts', viewW / 2, viewH / 2 + 26);
 }
 
 export function drawMenu(ctx, race, viewW, viewH, time) {
@@ -231,15 +267,16 @@ export function drawMenu(ctx, race, viewW, viewH, time) {
   ctx.font = 'bold 52px system-ui, sans-serif';
   ctx.fillStyle = '#ffd23f';
   ctx.strokeStyle = 'rgba(60,20,0,0.95)'; ctx.lineWidth = 9;
-  ctx.strokeText('🏮 PASAR MALAM GRAND PRIX CUP 🏮', viewW / 2, 50);
-  ctx.fillText('🏮 PASAR MALAM GRAND PRIX CUP 🏮', viewW / 2, 50);
+  ctx.strokeText('🏮 LANTERN CHAIN GRAND PRIX 🏮', viewW / 2, 50);
+  ctx.fillText('🏮 LANTERN CHAIN GRAND PRIX 🏮', viewW / 2, 50);
   ctx.font = 'bold 19px system-ui, sans-serif'; ctx.fillStyle = '#ffffff';
-  ctx.fillText('5 tracks · 12 karts · 10 comeback items · 5 shortcuts · drift-boost + one-spin hits', viewW / 2, 88);
+  fitFont(ctx, '6 tracks · 12 karts · 12 comeback items · 12 shortcuts · 🏮 drift GOLD gates to chain speed — a DARK gate breaks the chain', viewW - 40, 19);
+  ctx.fillText('6 tracks · 12 karts · 12 comeback items · 12 shortcuts · 🏮 drift GOLD gates to chain speed — a DARK gate breaks the chain', viewW / 2, 88);
 
-  // Mode toggle: single race on the picked track, or the 5-race cup.
+  // Mode toggle: single race on the picked track, or the 6-race cup.
   const modes = [
     { mode: 'single', label: '🏁 SINGLE RACE' },
-    { mode: 'cup', label: '🏆 GRAND PRIX CUP — 5 RACES' },
+    { mode: 'cup', label: '🏆 LANTERN CHAIN CUP — 6 RACES' },
   ];
   race.modeButtons = modes.map((m, i) => {
     const w = 340, h = 44, x = viewW / 2 - 348 + i * 356, y = 104;
@@ -255,9 +292,9 @@ export function drawMenu(ctx, race, viewW, viewH, time) {
     return { x, y, w, h, mode: m.mode };
   });
 
-  // Five track cards with real outlines.
-  const cardW = Math.min(234, viewW / 5 - 16), cardH = 224;
-  const startX = viewW / 2 - (cardW * 5 + 56) / 2;
+  // Six track cards with real outlines.
+  const cardW = Math.min(202, viewW / 6 - 15), cardH = 224;
+  const startX = viewW / 2 - (cardW * 6 + 70) / 2;
   TRACKS.forEach((track, i) => {
     const x = startX + i * (cardW + 14), y = 160;
     const selected = race.track === track;
@@ -278,10 +315,13 @@ export function drawMenu(ctx, race, viewW, viewH, time) {
     const ox = x + cardW / 2 - ((b.minX + b.maxX) / 2) * scale;
     const oy = y + 104 - ((b.minY + b.maxY) / 2) * scale;
     ctx.strokeStyle = '#8a6f45'; ctx.lineWidth = 4; ctx.setLineDash([5, 5]);
-    ctx.beginPath();
-    ctx.moveTo(ox + track.shortcut.ax * scale, oy + track.shortcut.ay * scale);
-    ctx.lineTo(ox + track.shortcut.bx * scale, oy + track.shortcut.by * scale);
-    ctx.stroke(); ctx.setLineDash([]);
+    for (const cut of track.shortcuts) {
+      ctx.beginPath();
+      ctx.moveTo(ox + cut.ax * scale, oy + cut.ay * scale);
+      ctx.lineTo(ox + cut.bx * scale, oy + cut.by * scale);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
     ctx.strokeStyle = track.accent; ctx.lineWidth = 7; ctx.lineJoin = 'round';
     ctx.beginPath();
     track.samples.forEach((p, j) => {
@@ -294,31 +334,33 @@ export function drawMenu(ctx, race, viewW, viewH, time) {
     fitFont(ctx, track.tagline, cardW - 16, 12);
     ctx.fillText(track.tagline, x + cardW / 2, y + 168);
     ctx.fillStyle = '#ffd23f';
-    fitFont(ctx, `⚡ ${track.shortcut.label}`, cardW - 16, 13);
-    ctx.fillText(`⚡ ${track.shortcut.label}`, x + cardW / 2, y + 190);
-    ctx.fillStyle = '#9fd8ff'; ctx.font = 'bold 11.5px system-ui, sans-serif';
-    ctx.fillText(`${track.boostPads.length} boost pads · ${track.itemRows.length} item rows · ${LAPS} laps`, x + cardW / 2, y + 210);
+    fitFont(ctx, `⚡ ${track.shortcuts[0].label}`, cardW - 16, 12.5);
+    ctx.fillText(`⚡ ${track.shortcuts[0].label}`, x + cardW / 2, y + 184);
+    fitFont(ctx, `⚡ ${track.shortcuts[1].label}`, cardW - 16, 12.5);
+    ctx.fillText(`⚡ ${track.shortcuts[1].label}`, x + cardW / 2, y + 202);
+    ctx.fillStyle = '#9fd8ff'; ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.fillText(`🏮 ${track.gates.length} gates · ${track.boostPads.length} pads · ${LAPS} laps`, x + cardW / 2, y + 218);
     race.menuCards = race.menuCards || [];
     race.menuCards[i] = { x, y, w: cardW, h: cardH, trackIndex: i };
   });
 
-  // Item legend (2 rows of 5) + how to play.
+  // Item legend (2 rows of 6) + how to play.
   const ly = 398;
-  panel(ctx, viewW / 2 - 520, ly, 1040, 140, '🎁 TEN MARKET ITEMS — the further back you are, the stronger the draw');
+  panel(ctx, viewW / 2 - 520, ly, 1040, 140, '🎁 TWELVE MARKET ITEMS — the further back you are, the stronger the draw');
   ITEM_IDS.forEach((id, i) => {
     const item = ITEMS[id];
-    const x = viewW / 2 - 504 + (i % 5) * 206;
-    const y = ly + 34 + Math.floor(i / 5) * 54;
+    const x = viewW / 2 - 504 + (i % 6) * 172;
+    const y = ly + 34 + Math.floor(i / 6) * 54;
     ctx.fillStyle = item.color;
     roundRect(ctx, x, y, 42, 42, 9); ctx.fill();
     ctx.font = '26px system-ui, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(item.icon, x + 21, y + 22);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff';
-    fitFont(ctx, item.name, 152, 12);
+    fitFont(ctx, item.name, 118, 12);
     ctx.fillText(item.name, x + 50, y + 13);
     ctx.fillStyle = '#cfe3ff';
-    fitFont(ctx, item.blurb, 152, 11);
+    fitFont(ctx, item.blurb, 118, 11);
     ctx.fillText(item.blurb, x + 50, y + 31);
     ctx.textAlign = 'center';
   });
@@ -326,10 +368,10 @@ export function drawMenu(ctx, race, viewW, viewH, time) {
   ctx.fillStyle = `rgba(47,212,94,${pulse})`;
   roundRect(ctx, viewW / 2 - 280, ly + 152, 560, 54, 15); ctx.fill();
   ctx.fillStyle = '#062b14'; ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.fillText(race.mode === 'cup' ? '▶  START THE 5-RACE CUP' : '▶  CLICK OR PRESS ENTER TO RACE', viewW / 2, ly + 180);
+  ctx.fillText(race.mode === 'cup' ? '▶  START THE 6-RACE CUP' : '▶  CLICK OR PRESS ENTER TO RACE', viewW / 2, ly + 180);
   race.startButton = { x: viewW / 2 - 280, y: ly + 152, w: 560, h: 54 };
   ctx.fillStyle = '#cfe3ff'; ctx.font = 'bold 14px system-ui, sans-serif';
-  ctx.fillText('1-5 pick track · C toggle cup / single · WASD drive · SHIFT drift→boost · E item · P pause · M mute', viewW / 2, ly + 228);
+  ctx.fillText('1-6 pick track · C toggle cup / single · WASD drive · SHIFT drift gold gates→chain · E item · P pause · M mute', viewW / 2, ly + 228);
 }
 
 function drawSteps(ctx, race, top3, sublabels, viewW, baseY, time) {
@@ -375,7 +417,7 @@ export function drawPodium(ctx, race, viewW, viewH, time) {
   const order = race.order;
   const player = race.player;
   headline(ctx, player.position === 1
-    ? '🏆 YOU WIN THE PASAR MALAM GP!'
+    ? '🏆 YOU WIN THE LANTERN CHAIN GP!'
     : `🏁 FINISHED ${player.position}${['st', 'nd', 'rd'][player.position - 1] || 'th'} OF 12`,
     viewW, 48, player.position === 1 ? '#ffd23f' : '#ffffff');
   ctx.font = 'bold 18px system-ui, sans-serif'; ctx.fillStyle = '#cfe3ff'; ctx.textAlign = 'center';
@@ -412,7 +454,7 @@ export function drawCupStandings(ctx, race, viewW, viewH, time) {
   ctx.fillStyle = 'rgba(9,9,26,0.70)';
   ctx.fillRect(0, 0, viewW, viewH);
   const cup = race.cup;
-  headline(ctx, `🏆 CUP STANDINGS — AFTER RACE ${cup.raceIndex + 1}/5`, viewW, 54, '#ffd23f');
+  headline(ctx, `🏆 CUP STANDINGS — AFTER RACE ${cup.raceIndex + 1}/${TRACKS.length}`, viewW, 54, '#ffd23f');
   ctx.font = 'bold 18px system-ui, sans-serif'; ctx.fillStyle = '#cfe3ff'; ctx.textAlign = 'center';
   const next = TRACKS[cup.raceIndex + 1];
   ctx.fillText(`${race.track.name} done · you banked +${cup.lastRacePoints[race.player.slot]} pts · next: ${next ? next.name : '—'}`, viewW / 2, 94);
@@ -439,7 +481,7 @@ export function drawCupStandings(ctx, race, viewW, viewH, time) {
   ctx.fillStyle = `rgba(47,212,94,${pulse})`;
   roundRect(ctx, viewW / 2 - 300, ty + 12 * 30 + 56, 600, 52, 14); ctx.fill();
   ctx.fillStyle = '#062b14'; ctx.font = 'bold 24px system-ui, sans-serif';
-  ctx.fillText(next ? `▶  ENTER / CLICK — RACE ${cup.raceIndex + 2}/5: ${next.name}` : '▶  ENTER / CLICK — FINAL RESULTS', viewW / 2, ty + 12 * 30 + 83);
+  ctx.fillText(next ? `▶  ENTER / CLICK — RACE ${cup.raceIndex + 2}/${TRACKS.length}: ${next.name}` : '▶  ENTER / CLICK — FINAL RESULTS', viewW / 2, ty + 12 * 30 + 83);
   race.startButton = { x: viewW / 2 - 300, y: ty + 12 * 30 + 56, w: 600, h: 52 };
 }
 
@@ -450,11 +492,11 @@ export function drawCupChampion(ctx, race, viewW, viewH, time) {
   const cup = race.cup;
   const champ = cup.standings[0];
   headline(ctx, champ.isPlayer
-    ? '🏆 YOU WIN THE PASAR MALAM CUP!'
-    : `🏆 ${champ.racer.name} WINS THE PASAR MALAM CUP!`,
+    ? '🏆 YOU WIN THE LANTERN CHAIN CUP!'
+    : `🏆 ${champ.racer.name} WINS THE LANTERN CHAIN CUP!`,
     viewW, 48, '#ffd23f');
   ctx.font = 'bold 18px system-ui, sans-serif'; ctx.fillStyle = '#cfe3ff'; ctx.textAlign = 'center';
-  ctx.fillText(`5 races · 5 tracks · 12 karts · you finished P${cup.standings.indexOf(race.player) + 1} with ${cup.points[race.player.slot]} pts`, viewW / 2, 86);
+  ctx.fillText(`6 races · 6 tracks · 12 karts · you finished P${cup.standings.indexOf(race.player) + 1} with ${cup.points[race.player.slot]} pts · your best lantern chain ×${race.player.chainBest || 0}`, viewW / 2, 86);
 
   drawSteps(ctx, race, cup.standings, (k) => `${cup.points[k.slot]} PTS`, viewW, 322, time);
 
@@ -488,6 +530,6 @@ export function drawPause(ctx, viewW, viewH) {
   ctx.font = 'bold 56px system-ui, sans-serif'; ctx.fillStyle = '#ffffff';
   ctx.fillText('⏸ PAUSED', viewW / 2, viewH / 2 - 60);
   ctx.font = 'bold 20px system-ui, sans-serif'; ctx.fillStyle = '#cfe3ff';
-  ctx.fillText('P resume · R restart race · 1-5 change track · C cup/single · M mute', viewW / 2, viewH / 2);
+  ctx.fillText('P resume · R restart race · 1-6 change track · C cup/single · M mute', viewW / 2, viewH / 2);
   ctx.fillText('WASD drive · SHIFT drift→boost · E / CLICK item', viewW / 2, viewH / 2 + 36);
 }

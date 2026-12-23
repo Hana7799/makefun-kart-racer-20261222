@@ -1,8 +1,9 @@
-// items.js — the ten market items, the comeback-weighted item roll (racers at
+// items.js — the twelve market items, the comeback-weighted item roll (racers at
 // the back draw the strong stuff), using an item, and the projectiles and
 // dropped peels travelling around the track afterwards.
 
 import { spinKart } from './karts.js';
+import { addChain } from './chain.js';
 
 export const ITEMS = {
   chili:   { id: 'chili',   name: 'CHILI BOOST',     icon: '🌶', color: '#ff5252', blurb: 'instant flame boost' },
@@ -15,20 +16,22 @@ export const ITEMS = {
   satay:   { id: 'satay',   name: 'SATAY SKEWERS',   icon: '🍢', color: '#ff8a5e', blurb: 'triple shot, spins once' },
   wayang:  { id: 'wayang',  name: 'WAYANG WARP',     icon: '🎭', color: '#b06bff', blurb: 'swap with the kart ahead' },
   firework:{ id: 'firework',name: 'FIREWORK FINALE', icon: '🎆', color: '#ff4d8d', blurb: '3 homing sparklers' },
+  lantern: { id: 'lantern', name: 'LAMPION SURGE',   icon: '🏮', color: '#ffb43a', blurb: '+2 links + boost' },
+  kite:    { id: 'kite',    name: 'KITE SNATCH',     icon: '🪁', color: '#26c6da', blurb: 'steal item / links ahead' },
 };
 export const ITEM_IDS = Object.keys(ITEMS);
 
 // Comeback table by race position: leaders get defence, the tail gets teeth.
 const ROLL_TABLE = [
-  ['durian', 'shield', 'chili', 'gong', 'durian'],                      // 1st
+  ['durian', 'shield', 'chili', 'gong', 'lantern'],                     // 1st
   ['chili', 'coconut', 'durian', 'shield', 'gong'],                     // 2nd
   ['chili', 'coconut', 'satay', 'durian', 'shield'],                    // 3rd
   ['coconut', 'satay', 'rocket', 'chili', 'gong'],                      // 4th
   ['satay', 'rocket', 'chili', 'coconut', 'shield'],                    // 5th
-  ['rocket', 'satay', 'chili', 'wayang', 'coconut'],                    // 6th
+  ['rocket', 'lantern', 'chili', 'wayang', 'kite'],                     // 6th
   ['rocket', 'chili', 'wayang', 'satay', 'firework'],                   // 7th
   ['wayang', 'rocket', 'squall', 'chili', 'firework'],                  // 8th
-  ['squall', 'wayang', 'rocket', 'firework', 'chili'],                  // 9th
+  ['squall', 'kite', 'rocket', 'firework', 'lantern'],                  // 9th
   ['firework', 'squall', 'wayang', 'rocket', 'chili'],                  // 10th
   ['squall', 'firework', 'wayang', 'chili', 'rocket'],                  // 11th
   ['firework', 'squall', 'chili', 'wayang', 'firework'],                // 12th
@@ -115,6 +118,29 @@ export function useItem(kart, race) {
         vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, life: 4.2,
         target: targets[i] || targets[0] || null,
       });
+    }
+  } else if (id === 'lantern') {
+    // Lampion Surge: two free chain links and a boost that grows with them.
+    addChain(kart, 2, race.events, 'lantern');
+    kart.boostT = Math.max(kart.boostT, 0.8 + kart.chain * 0.08);
+  } else if (id === 'kite') {
+    // Kite Snatch: dive on the kart ahead and steal what it holds — its item
+    // if it has one, two chain links if it does not.
+    const ahead = race.karts
+      .filter((k) => k !== kart && !k.finished && k.total > kart.total)
+      .sort((a, b) => a.total - b.total)[0] || null;
+    if (ahead && ahead.item) {
+      kart.item = ahead.item;
+      ahead.item = null;
+      race.events.push({ type: 'kiteSteal', kart, other: ahead, item: kart.item });
+    } else if (ahead && ahead.chain > 0) {
+      ahead.chain = Math.max(0, ahead.chain - 2);
+      if (!ahead.chain) ahead.chainT = 0;
+      addChain(kart, 1, race.events, 'kite');
+      race.events.push({ type: 'kiteSteal', kart, other: ahead, item: null });
+    } else {
+      kart.boostT = Math.max(kart.boostT, 1.0);
+      race.events.push({ type: 'kiteSteal', kart, other: ahead, item: null });
     }
   }
   return true;

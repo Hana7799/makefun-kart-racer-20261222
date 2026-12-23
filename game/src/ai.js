@@ -1,10 +1,12 @@
 // ai.js — rival drivers: follow the racing line with a personal lateral
-// offset, brake for curvature, drift the sharp ones, take the shortcut when
-// it is on, and fire items with a little spite. Rubber-banding is gentle:
+// offset, brake for curvature, drift the sharp ones, drift the gold lantern
+// gates to build their own Lantern Chain, take a shortcut when it is on, and
+// fire items with a little spite (a kite snatch breaks your chain). Rubber-banding is gentle:
 // a rival far behind finds a few percent, a runaway leader loses a few.
 
 import { SAMPLES } from './tracks.js';
 import { forwardSpeed } from './karts.js';
+import { nextGate } from './chain.js';
 
 function angleDiff(a, b) {
   let d = a - b;
@@ -17,8 +19,11 @@ export function aiInput(kart, race, dt) {
   const track = race.track;
   const speed = Math.max(0, forwardSpeed(kart));
   const look = Math.floor(14 + speed * 0.075);
-  // Some rivals commit to the shortcut when its entry is just ahead.
-  const cut = track.shortcut;
+  // Some rivals commit to a shortcut when its entry is just ahead — even
+  // slots take the first cut, odd slots the second, so both stay busy.
+  const cut = kart.onCut && kart.cutIndex >= 0
+    ? track.shortcuts[kart.cutIndex]
+    : track.shortcuts[kart.slot % track.shortcuts.length];
   const cutEntryS = cut.fromS;
   let sNow = kart.s;
   let toCut = cutEntryS - sNow;
@@ -52,6 +57,12 @@ export function aiInput(kart, race, dt) {
     }
   }
 
+  // Lantern Chain: a gold gate just ahead is worth drifting for — rivals
+  // centre up on it and lower their drift threshold, same as the player.
+  const gate = nextGate(track, kart, race.time || 0);
+  const gateSoon = gate.gold && gate.ahead < 720 && !kart.onCut;
+  if (gateSoon) { tx = tx * 0.45 + gate.x * 0.55; ty = ty * 0.45 + gate.y * 0.55; }
+
   const want = Math.atan2(ty - kart.y, tx - kart.x);
   const diff = angleDiff(want, kart.angle);
   const steer = Math.max(-1, Math.min(1, diff * 2.4));
@@ -67,7 +78,8 @@ export function aiInput(kart, race, dt) {
     gas: speed < targetSpeed + 30,
     brake: speed > targetSpeed + 95 && Math.abs(diff) > 0.35,
     steer,
-    drift: Math.abs(diff) > 0.52 && speed > 300 && curveAhead > 0.34,
+    drift: (Math.abs(diff) > 0.52 && speed > 300 && curveAhead > 0.34) ||
+      (gateSoon && Math.abs(diff) > 0.30 && speed > 255),
   };
 }
 
@@ -87,6 +99,10 @@ export function aiWantsItem(kart, race, dt) {
   if (kart.item === 'gong') {
     return race.karts.some((k) => k !== kart &&
       Math.hypot(k.x - kart.x, k.y - kart.y) < 230);
+  }
+  if (kart.item === 'kite') {
+    return race.karts.some((k) => k !== kart && k.total > kart.total &&
+      k.total - kart.total < 1400 && (k.item || k.chain >= 2));
   }
   if (kart.item === 'wayang') {
     return race.karts.some((k) => k !== kart && k.total > kart.total && k.total - kart.total < 1600);

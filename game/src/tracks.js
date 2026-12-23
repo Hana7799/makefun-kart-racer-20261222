@@ -1,9 +1,11 @@
-// tracks.js — the five night-market circuits: centreline splines, shortcuts,
+// tracks.js — the six night-market circuits: centreline splines, two shortcuts
+// and eight lantern gates apiece,
 // item-box rows, boost pads and the seeded street dressing around each track.
 // One job: describe where the road is. Karts, items and drawing live elsewhere.
 
 export const TRACK_WIDTH = 196;          // full road width in world pixels
 export const SAMPLES = 720;              // centreline samples per lap
+export const GATE_FRACS = [0.06, 0.18, 0.30, 0.42, 0.54, 0.66, 0.78, 0.90];
 
 // Deterministic little RNG so every visit dresses the same street.
 export function seededRandom(seed) {
@@ -103,7 +105,14 @@ function dressStreet(track, seed, kinds) {
 function buildTrack(def) {
   const { samples, length } = sampleCentreline(def.points);
   const track = { ...def, samples, length };
-  track.shortcut = makeShortcut(track, def.cut[0], def.cut[1], def.cutLabel);
+  track.shortcuts = def.cuts.map(([from, to, label]) => makeShortcut(track, from, to, label));
+  track.shortcut = track.shortcuts[0];   // first cut, kept for labels/minimap
+  // Eight lantern gates a lap: the Lantern Chain checkpoints (see chain.js).
+  track.gates = GATE_FRACS.map((frac, idx) => {
+    const c = pointAt(track, frac, 0);
+    const sample = track.samples[c.index];
+    return { idx, frac, s: frac * length, x: c.x, y: c.y, angle: c.angle, nx: sample.nx, ny: sample.ny };
+  });
   track.itemRows = def.itemRows.map((frac) => {
     const boxes = [];
     for (const lateral of [-64, -32, 0, 32, 64]) {
@@ -133,34 +142,34 @@ export const TRACKS = [
     ground: '#173a5e', groundAlt: '#1d4670', road: '#3b3f57', kerbA: '#e8452c', kerbB: '#f6ead2',
     accent: '#ffb43a', propKinds: ['stall', 'lantern', 'boat', 'crate', 'umbrella'],
     points: [[0, -760], [620, -700], [980, -380], [900, 40], [560, 120], [640, 520], [300, 820], [-260, 860], [-720, 620], [-620, 180], [-940, -60], [-900, -520], [-480, -820]],
-    cut: [0.315, 0.435], cutLabel: 'FISH-MARKET CUT',
+    cuts: [[0.315, 0.435, 'FISH-MARKET CUT'], [0.66, 0.775, 'NIGHT-FERRY CUT']],
     itemRows: [0.10, 0.38, 0.62, 0.86], pads: [0.045, 0.27, 0.52, 0.74, 0.95],
   }),
   buildTrack({
     id: 'rooftops', name: 'SPICE ROOFTOPS', seed: 2207,
-    tagline: 'Zigzag over the chili-and-clove market roofs',
+    tagline: 'Zigzag over chili-and-clove roofs',
     ground: '#2c1e4a', groundAlt: '#37265c', road: '#45405e', kerbA: '#ffcf3f', kerbB: '#8e2de2',
     accent: '#ff7a59', propKinds: ['roof', 'lantern', 'stall', 'kite', 'umbrella'],
     points: [[0, -820], [560, -780], [860, -420], [520, -180], [880, 160], [700, 620], [180, 700], [-60, 380], [-520, 640], [-880, 380], [-760, -80], [-980, -460], [-520, -760]],
-    cut: [0.205, 0.335], cutLabel: 'CHILI-ROOF CUT',
+    cuts: [[0.205, 0.335, 'CHILI-ROOF CUT'], [0.60, 0.72, 'CLOVE-ROOF CUT']],
     itemRows: [0.08, 0.34, 0.58, 0.84], pads: [0.05, 0.25, 0.48, 0.70, 0.93],
   }),
   buildTrack({
     id: 'canal', name: 'BAMBOO CANAL', seed: 3311,
-    tagline: 'Fast sweepers between bamboo groves and barges',
+    tagline: 'Fast sweepers, bamboo and barges',
     ground: '#123d33', groundAlt: '#184c3f', road: '#3a4550', kerbA: '#2fd4a7', kerbB: '#f6ead2',
     accent: '#ffe066', propKinds: ['bamboo', 'boat', 'lantern', 'stall', 'crate'],
     points: [[0, -700], [700, -640], [1020, -200], [820, 300], [380, 420], [520, 820], [-40, 900], [-560, 760], [-520, 300], [-900, 60], [-860, -420], [-420, -700]],
-    cut: [0.42, 0.545], cutLabel: 'BARGE-GAP CUT',
+    cuts: [[0.42, 0.545, 'BARGE-GAP CUT'], [0.76, 0.875, 'BAMBOO-SLUICE CUT']],
     itemRows: [0.12, 0.40, 0.66, 0.88], pads: [0.06, 0.29, 0.55, 0.78, 0.96],
   }),
   buildTrack({
     id: 'benteng', name: 'BENTENG BAZAAR', seed: 4417,
-    tagline: 'Fortress walls, rampart hairpins, amber stalls',
+    tagline: 'Fortress walls, rampart hairpins',
     ground: '#3d2b1a', groundAlt: '#48341f', road: '#4a4238', kerbA: '#ffb43a', kerbB: '#7a3b12',
     accent: '#ffcf3f', propKinds: ['stall', 'lantern', 'crate', 'umbrella', 'kite'],
     points: [[0, -780], [640, -740], [940, -420], [760, -80], [980, 320], [760, 700], [240, 780], [-60, 460], [-560, 700], [-920, 420], [-840, -120], [-980, -520], [-520, -800]],
-    cut: [0.235, 0.355], cutLabel: 'RAMPART CUT',
+    cuts: [[0.235, 0.355, 'RAMPART CUT'], [0.64, 0.76, 'BASTION CUT']],
     itemRows: [0.09, 0.36, 0.60, 0.85], pads: [0.04, 0.26, 0.50, 0.72, 0.94],
   }),
   buildTrack({
@@ -169,8 +178,17 @@ export const TRACKS = [
     ground: '#141b3d', groundAlt: '#1a2349', road: '#3d3a55', kerbA: '#ff4d8d', kerbB: '#f6ead2',
     accent: '#ff4d8d', propKinds: ['boat', 'lantern', 'kite', 'umbrella', 'stall'],
     points: [[-200, -820], [480, -860], [920, -560], [980, -80], [620, 240], [860, 640], [340, 880], [-300, 800], [-640, 420], [-380, 80], [-820, -180], [-900, -620], [-620, -860]],
-    cut: [0.30, 0.42], cutLabel: 'SPARKLER CUT',
+    cuts: [[0.30, 0.42, 'SPARKLER CUT'], [0.68, 0.80, 'MOON-BRIDGE CUT']],
     itemRows: [0.11, 0.39, 0.64, 0.87], pads: [0.05, 0.28, 0.53, 0.76, 0.95],
+  }),
+  buildTrack({
+    id: 'moonfest', name: 'MOONFEST HARBOUR', seed: 6637,
+    tagline: 'Golden gates over the festival harbour',
+    ground: '#10283e', groundAlt: '#16334e', road: '#3d3a55', kerbA: '#ffd23f', kerbB: '#e8452c',
+    accent: '#ffd23f', propKinds: ['lantern', 'boat', 'stall', 'kite', 'umbrella'],
+    points: [[0, -840], [580, -800], [940, -480], [820, -60], [980, 340], [640, 760], [120, 860], [-180, 520], [-620, 720], [-940, 360], [-780, -140], [-980, -560], [-520, -820]],
+    cuts: [[0.26, 0.375, 'MOON-GATE CUT'], [0.68, 0.795, 'TIDE-LANTERN CUT']],
+    itemRows: [0.10, 0.37, 0.62, 0.86], pads: [0.045, 0.27, 0.52, 0.74, 0.95],
   }),
 ];
 
@@ -191,18 +209,21 @@ export function roadInfoAt(track, x, y, nearIndex) {
   } else {
     for (let k = -46; k <= 46; k++) search(((nearIndex + k) % SAMPLES + SAMPLES) % SAMPLES);
   }
-  const cut = track.shortcut;
-  const abx = cut.bx - cut.ax, aby = cut.by - cut.ay;
-  const t = Math.max(0, Math.min(1, ((x - cut.ax) * abx + (y - cut.ay) * aby) / (abx * abx + aby * aby)));
-  const cx = cut.ax + abx * t, cy = cut.ay + aby * t;
-  const cutDist = Math.hypot(x - cx, y - cy);
-  if (cutDist < best.dist && t > 0.02 && t < 0.98) {
-    return {
-      index: Math.floor(((cut.fromS + (cut.toS - cut.fromS) * t) / track.length) * SAMPLES) % SAMPLES,
-      dist: cutDist, s: cut.fromS + (cut.toS - cut.fromS) * t, onCut: true, cutT: t,
-    };
-  }
-  return best;
+  let bestCut = null;
+  track.shortcuts.forEach((cut, cutIndex) => {
+    const abx = cut.bx - cut.ax, aby = cut.by - cut.ay;
+    const t = Math.max(0, Math.min(1, ((x - cut.ax) * abx + (y - cut.ay) * aby) / (abx * abx + aby * aby)));
+    const cx = cut.ax + abx * t, cy = cut.ay + aby * t;
+    const cutDist = Math.hypot(x - cx, y - cy);
+    if (cutDist < best.dist && t > 0.02 && t < 0.98 && (!bestCut || cutDist < bestCut.dist)) {
+      bestCut = {
+        index: Math.floor(((cut.fromS + (cut.toS - cut.fromS) * t) / track.length) * SAMPLES) % SAMPLES,
+        dist: cutDist, s: cut.fromS + (cut.toS - cut.fromS) * t, onCut: true, cutT: t,
+        cutIndex, cutLabel: cut.label,
+      };
+    }
+  });
+  return bestCut || best;
 }
 
 export function gridSlot(track, slot) {

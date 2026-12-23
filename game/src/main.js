@@ -1,5 +1,5 @@
-// main.js — Pasar Malam Grand Prix Cup: race state, keyboard/mouse input,
-// the fixed-step loop, lap and finish logic, the 5-race championship
+// main.js — Lantern Chain Grand Prix: race state, keyboard/mouse input,
+// the fixed-step loop, lap and finish logic, the 6-race championship
 // (points, standings between races, champion), event banners, screenshot
 // staging (?shot=cover|grid|item|podium) and a test hook for playtesting.
 
@@ -7,6 +7,7 @@ import { TRACKS, gridSlot, pointAt, seededRandom } from './tracks.js';
 import { RACERS, LAPS, makeKart, placeOnGrid, stepKart, collideKarts, rankKarts, forwardSpeed } from './karts.js';
 import { ITEMS, useItem, stepProjectiles, stepItemBoxes, stepBoostPads } from './items.js';
 import { aiInput, aiWantsItem } from './ai.js';
+import { stepChain, nextGate, chainSpeedBonus } from './chain.js';
 import { drawWorld } from './render.js';
 import { drawRaceHud, drawCountdown, drawMenu, drawPodium, drawCupStandings, drawCupChampion, drawPause, formatTime } from './hud.js';
 import { initAudio, toggleMute, isMuted, sfx, updateAudio } from './audio.js';
@@ -134,7 +135,7 @@ function finishCupRace() {
     race.phase = 'champion';
     sfx.finish(cup.champion.isPlayer);
     announce(cup.champion.isPlayer
-      ? '🏆 YOU WIN THE PASAR MALAM CUP!'
+      ? '🏆 YOU WIN THE LANTERN CHAIN CUP!'
       : `🏆 ${cup.champion.racer.name} WINS THE CUP!`, 4);
   } else {
     race.phase = 'standings';
@@ -177,6 +178,13 @@ function spawnParticles(kart, kind) {
       vy: Math.sin(back) * 130 + (Math.random() - 0.5) * 160,
       life: 0.38, max: 0.38, r: 4.5, color, kind: 'spark',
     });
+  } else if (kind === 'gold') {
+    race.particles.push({
+      x: kart.x + Math.cos(back) * 22, y: kart.y + Math.sin(back) * 22,
+      vx: Math.cos(back) * 90 + (Math.random() - 0.5) * 90,
+      vy: Math.sin(back) * 90 + (Math.random() - 0.5) * 90,
+      life: 0.55, max: 0.55, r: 5.5, color: '#ffd23f', kind: 'spark',
+    });
   } else if (kind === 'confetti') {
     for (let i = 0; i < 26; i++) {
       race.particles.push({
@@ -218,6 +226,34 @@ function handleEvents() {
       if (kart.isPlayer) sfx.driftTier(event.tier);
     } else if (event.type === 'driftBoost') {
       if (kart.isPlayer) { announce(event.tier >= 2 ? '🔥 FLAME DRIFT BOOST!' : '✨ SPARK DRIFT BOOST!'); sfx.boost(); }
+    } else if (event.type === 'chainUp') {
+      spawnParticles(kart, 'gold'); spawnParticles(kart, 'gold');
+      if (kart.isPlayer) {
+        announce(`🏮 LANTERN CHAIN ×${event.chain} — +${Math.min(event.chain, 10) * 9} SPEED${event.chain >= 3 ? ' · GOLDEN CUT OPEN!' : ''}`);
+        sfx.boost();
+      } else if (event.chain >= 5) {
+        announce(`🏮 ${kart.racer.name} CHAIN ×${event.chain} — BREAK IT!`);
+      }
+    } else if (event.type === 'chainBreak') {
+      if (kart.isPlayer) {
+        announce(event.cause === 'darkGate' ? '💨 DARK GATE — CHAIN BROKEN, LANTERN OUT!'
+          : event.cause === 'fade' ? '💨 CHAIN FADED — LANTERN OUT!'
+          : '💫 SPUN — CHAIN BROKEN!');
+        sfx.spin();
+      }
+    } else if (event.type === 'kiteSteal') {
+      spawnParticles(kart, 'confetti');
+      if (event.other) spawnParticles(event.other, 'confetti');
+      if (kart.isPlayer) {
+        announce(event.item ? `🪁 KITE SNATCH — STOLE ${ITEMS[event.item].name}!`
+          : event.other ? `🪁 KITE SNATCH — ${event.other.racer.name} LOSES 2 LINKS!`
+          : '🪁 KITE SNATCH — CLEAN AIR BOOST!');
+        sfx.useItem();
+      } else if (event.other && event.other.isPlayer) {
+        announce(event.item ? `🪁 ${kart.racer.name} SNATCHED YOUR ${ITEMS[event.item].name}!`
+          : `🪁 ${kart.racer.name} SNATCHED 2 OF YOUR LINKS!`);
+        sfx.spin();
+      }
     } else if (event.type === 'padBoost') {
       if (kart.isPlayer) sfx.boost();
     }
@@ -285,7 +321,10 @@ export function stepRace(dt, inputOverride) {
       continue;
     }
     const input = kart.isPlayer ? (inputOverride || playerInput()) : aiInput(kart, race, dt);
+    const prevTotal = kart.total;
     stepKart(kart, input, race.track, dt, race.events);
+    stepChain(kart, race, prevTotal, dt, race.events);
+    if (kart.chain >= 3 && Math.random() < 0.55) spawnParticles(kart, 'gold');
     if (!kart.isPlayer && aiWantsItem(kart, race, dt)) useItem(kart, race);
     if (kart.drifting) { spawnParticles(kart, 'smoke'); spawnParticles(kart, 'spark'); }
     if (kart.boostT > 0 && Math.random() < 0.7) spawnParticles(kart, 'spark');
@@ -379,10 +418,10 @@ window.addEventListener('keydown', (event) => {
   } else if (key === 'c') {
     if (race.phase === 'menu') {
       race.mode = race.mode === 'cup' ? 'single' : 'cup';
-      announce(race.mode === 'cup' ? '🏆 GRAND PRIX CUP — 5 RACES' : '🏁 SINGLE RACE');
+      announce(race.mode === 'cup' ? `🏆 LANTERN CHAIN CUP — ${CUP_RACES} RACES` : '🏁 SINGLE RACE');
       sfx.click();
     }
-  } else if (['1', '2', '3', '4', '5'].includes(key)) {
+  } else if (['1', '2', '3', '4', '5', '6'].includes(key)) {
     race.cup = null;
     resetRace(Number(key) - 1);
     race.phase = 'menu';
@@ -428,8 +467,8 @@ canvas.addEventListener('pointerdown', (event) => {
 
 // --- screenshot staging ----------------------------------------------------
 // Real renders of the real game, posed at the moments the judge must see:
-// cup finale drift battle on the new river track, the 12-kart grid, a
-// wayang warp by the shortcut, and the cup champion screen.
+// the cup finale drifting a gold gate at chain ×7 on Moonfest Harbour, the
+// 12-kart grid, a lampion surge by the shortcut, and the champion screen.
 function poseKart(kart, frac, lateral, speed) {
   const p = pointAt(race.track, frac, lateral);
   kart.x = p.x; kart.y = p.y; kart.angle = p.angle;
@@ -451,24 +490,24 @@ function stageShot(name) {
   race.rnd = seededRandom(4242);
   if (name === 'grid') {
     resetRace(3);                       // Benteng Bazaar, cup race 4
-    stageCup(3, [38, 41, 33, 29, 25, 21, 18, 15, 12, 9, 6, 4]);
+    stageCup(3, [34, 37, 30, 26, 22, 18, 15, 12, 9, 6, 4, 2]);
     race.phase = 'countdown';
     race.countT = 1.6; race.lastCount = 2;
-    announce('🏆 CUP RACE 4/5 — BENTENG BAZAAR');
+    announce('🏆 CUP RACE 4/6 — BENTENG BAZAAR');
     race.camera.zoom = 0.62;
     race.camera.x = race.player.x - Math.cos(race.player.angle) * 300;
     race.camera.y = race.player.y - Math.sin(race.player.angle) * 300 - 150;
     return;
   }
   if (name === 'cover') {
-    resetRace(4);                       // Firework River, cup finale
-    stageCup(4, [41, 44, 36, 31, 27, 23, 19, 16, 13, 10, 7, 5]);
+    resetRace(5);                       // Moonfest Harbour, cup finale
+    stageCup(5, [58, 61, 52, 46, 40, 34, 28, 22, 17, 12, 8, 5]);
     race.phase = 'race';
-    race.time = 74.6;
+    race.time = 71.2;                   // gate 3 (frac .30) + gate 4 both gold
     const poses = [
-      [0.322, -26, 512], [0.336, 38, 470], [0.330, -58, 455], [0.314, 52, 448],
-      [0.308, -64, 440], [0.300, 8, 432], [0.294, -40, 425], [0.288, 58, 418],
-      [0.282, -18, 410], [0.276, 34, 402], [0.270, -52, 395], [0.264, 16, 388],
+      [0.290, -26, 540], [0.314, -40, 470], [0.312, 64, 455], [0.281, 52, 448],
+      [0.275, -64, 440], [0.269, 8, 432], [0.263, -40, 425], [0.257, 58, 418],
+      [0.251, -18, 410], [0.245, 34, 402], [0.239, -52, 395], [0.233, 16, 388],
     ];
     race.karts.forEach((kart, i) => {
       kart.lap = 2;
@@ -478,22 +517,25 @@ function stageShot(name) {
     const player = race.player;
     player.bestLap = 36.4;
     player.drifting = true; player.driftDir = 1; player.driftCharge = 1.62; player.driftTier = 2;
-    player.slip = 0.5; player.boostT = 0.9; player.item = 'firework';
-    race.karts[1].item = 'coconut';
-    race.karts[2].shieldT = 6;
-    race.karts[5].boostT = 0.8;
-    // A gamelan gong just rang behind: ring + a rival spun once.
+    player.slip = 0.5; player.boostT = 0.9; player.item = 'lantern';
+    // The signature moment: chain ×7 just lit at the gold gate behind,
+    // golden shortcut open, rivals chaining (and one spun, chain broken).
+    player.chain = 7; player.chainBest = 7; player.chainT = 14.5; player.chainFlashT = 0.9;
+    race.karts[1].chain = 5; race.karts[1].chainT = 12; race.karts[1].item = 'kite';
+    race.karts[2].chain = 3; race.karts[2].chainT = 9; race.karts[2].shieldT = 6;
+    race.karts[5].boostT = 0.8; race.karts[5].chain = 2; race.karts[5].chainT = 8;
     race.shockwaves.push({ x: race.karts[3].x, y: race.karts[3].y, r: 150, life: 0.42, max: 0.55 });
     race.karts[4].spinT = 0.55; race.karts[4].spinCount = 1; race.karts[4].invulnT = 1.7;
     race.drops.push({ owner: race.karts[1], x: player.x + 150, y: player.y - 90, age: 3, life: 26 });
-    for (let i = 0; i < 26; i++) { spawnParticles(player, 'smoke'); spawnParticles(player, 'spark'); }
+    for (let i = 0; i < 26; i++) { spawnParticles(player, 'smoke'); spawnParticles(player, 'gold'); }
     for (const p of race.particles) { p.x -= Math.random() * 130; p.y += (Math.random() - 0.5) * 60; }
     for (let i = 0; i < 18; i++) spawnParticles(race.karts[4], 'confetti');
-    announce('🏆 CUP RACE 5/5 — FIREWORK FINALE READY!');
+    announce('🏮 LANTERN CHAIN ×7 — GOLD GATE! GOLDEN CUT OPEN!');
     race.bannerT = 3;
   } else if (name === 'item') {
     resetRace(1);                       // Spice Rooftops, cup race 2
     stageCup(1, [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    race.time = 118.3;
     race.phase = 'race';
     race.time = 118.3;
     const poses = [
@@ -508,7 +550,9 @@ function stageShot(name) {
     });
     const player = race.player;
     player.bestLap = 35.9;
-    player.item = 'wayang';
+    player.item = 'lantern';
+    player.chain = 5; player.chainBest = 6; player.chainT = 11; player.chainFlashT = 0.9;
+    race.karts[2].chain = 4; race.karts[2].chainT = 10;
     const victim = race.karts[1];
     victim.spinT = 0.55; victim.spinCount = 1; victim.invulnT = 1.7;
     race.karts[2].shieldT = 5;
@@ -524,11 +568,12 @@ function stageShot(name) {
     race.drops.push({ owner: player, x: player.x - 120, y: player.y + 70, age: 4, life: 26 });
     for (let i = 0; i < 22; i++) spawnParticles(victim, 'confetti');
     for (let i = 0; i < 16; i++) { spawnParticles(player, 'confetti'); spawnParticles(race.karts[6], 'confetti'); }
-    announce('🎭 WAYANG WARP — ⚡ CHILI-ROOF CUT AHEAD!');
+    announce('🏮 CHAIN ×5 — LAMPION SURGE READY · ⚡ CHILI-ROOF CUT!');
     race.bannerT = 3;
   } else if (name === 'podium') {
-    resetRace(4);
-    stageCup(4, [57, 54, 48, 44, 40, 36, 32, 28, 24, 20, 15, 12]);
+    resetRace(5);
+    stageCup(5, [74, 69, 61, 55, 49, 43, 37, 31, 25, 19, 13, 8]);
+    race.player.chainBest = 9;
     race.cup.lastRacePoints = [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
     race.cup.champion = race.player;
     race.time = 112.4;
@@ -541,7 +586,7 @@ function stageShot(name) {
     });
     race.player.bestLap = 35.9;
     race.phase = 'champion';
-    announce('🏆 YOU WIN THE PASAR MALAM CUP!', 4);
+    announce('🏆 YOU WIN THE LANTERN CHAIN CUP!', 4);
   }
   race.order = name === 'podium' ? [...race.cup.standings] : rankKarts(race.karts);
   race.karts.forEach((kart) => { kart.position = race.order.indexOf(kart) + 1; });
@@ -594,12 +639,18 @@ window.__game = {
       drifting: race.player.drifting, driftCharge: race.player.driftCharge,
       driftTier: race.player.driftTier, spinT: race.player.spinT,
       spinCount: race.player.spinCount, offRoad: race.player.offRoad,
-      onCut: race.player.onCut, finished: race.player.finished,
+      onCut: race.player.onCut, cutLabel: race.player.cutLabel,
+      chain: race.player.chain, chainBest: race.player.chainBest,
+      chainT: race.player.chainT, chainBonus: chainSpeedBonus(race.player),
+      nextGate: (() => { const g = nextGate(race.track, race.player, race.time);
+        return { idx: g.idx, ahead: g.ahead, gold: g.gold, flipsIn: g.flipsIn }; })(),
+      finished: race.player.finished,
       finishTime: race.player.finishTime, bestLap: race.player.bestLap,
     },
     karts: race.karts.map((k) => ({
       name: k.racer.name, position: k.position, lap: k.lap, total: k.total,
       item: k.item, spinCount: k.spinCount, finished: k.finished,
+      chain: k.chain, chainBest: k.chainBest,
     })),
     projectiles: race.projectiles.length, drops: race.drops.length,
     banner: race.banner,

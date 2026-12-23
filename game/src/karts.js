@@ -1,6 +1,6 @@
 // karts.js — the twelve racers and how a kart moves: throttle, steering with
-// grip, drift that charges a boost, boost flames, and a hit that spins the
-// kart exactly once before it drives on.
+// grip, drift that charges a boost, Lantern Chain speed (chain.js), boost
+// flames, and a hit that spins the kart exactly once — and breaks its chain.
 
 import { TRACK_WIDTH, roadInfoAt } from './tracks.js';
 
@@ -33,6 +33,7 @@ export function makeKart(racer, slot, isPlayer) {
     offRoad: false, onCut: false, finished: false, finishTime: 0,
     bestLap: 0, lapStart: 0, wrongWay: false, aiOffset: 0, aiItemT: 2 + slot,
     wheelSpin: 0, smokeT: 0,
+    chain: 0, chainBest: 0, chainT: 0, chainFlashT: 0, cutIndex: -1, cutLabel: '',
   };
 }
 
@@ -44,6 +45,7 @@ export function placeOnGrid(kart, slotPose) {
   kart.item = null; kart.shieldT = 0; kart.boostT = 0; kart.spinT = 0;
   kart.drifting = false; kart.driftCharge = 0; kart.driftTier = 0;
   kart.bestLap = 0; kart.lapStart = 0;
+  kart.chain = 0; kart.chainBest = 0; kart.chainT = 0; kart.chainFlashT = 0;
 }
 
 export function forwardSpeed(kart) {
@@ -60,7 +62,12 @@ export function stepKart(kart, input, track, dt, events) {
   const road = roadInfoAt(track, kart.x, kart.y, kart.index);
   kart.index = road.index;
   kart.onCut = road.onCut;
-  kart.offRoad = road.dist > (road.onCut ? track.shortcut.width / 2 : TRACK_WIDTH / 2);
+  kart.cutIndex = road.onCut ? road.cutIndex : -1;
+  kart.cutLabel = road.onCut ? road.cutLabel : '';
+  // An open golden shortcut (chain >= 3) runs wider: the lanterns light the
+  // whole chord, so its edges stop counting as off-road.
+  const cutHalf = track.shortcut.width / 2 + (kart.chain >= 3 ? 38 : 0);
+  kart.offRoad = road.dist > (road.onCut ? cutHalf : TRACK_WIDTH / 2);
   // Unwrap arc length so total progress never jumps at the start line.
   let delta = road.s - kart.s;
   if (delta > track.length / 2) delta -= track.length;
@@ -107,7 +114,11 @@ export function stepKart(kart, input, track, dt, events) {
   kart.slip += (((kart.drifting ? kart.driftDir * 0.52 : 0)) - kart.slip) * Math.min(1, dt * 9);
 
   // --- throttle / brake / drag ---
-  let top = kart.boostT > 0 ? BOOST_SPEED : TOP_SPEED * (kart.isPlayer ? 1 : kart.racer.skill);
+  // Lantern Chain: every link is +9 top speed (cap +90); an open golden
+  // shortcut adds +40 more while you are on the chord.
+  const chainBonus = Math.min(kart.chain || 0, 10) * 9 +
+    (kart.onCut && kart.chain >= 3 ? 40 : 0);
+  let top = (kart.boostT > 0 ? BOOST_SPEED : TOP_SPEED * (kart.isPlayer ? 1 : kart.racer.skill)) + chainBonus;
   if (kart.offRoad && kart.boostT <= 0) top = Math.min(top, 215);
   if (kart.slowT > 0) top = Math.min(top, 240);
   if (spinning) top = 60;
@@ -147,6 +158,10 @@ export function spinKart(kart, events, cause) {
   }
   kart.spinT = 0.9;
   kart.spinCount += 1;
+  if (kart.chain > 0) {   // a spin snuffs the lanterns
+    kart.chain = 0; kart.chainT = 0;
+    events.push({ type: 'chainBreak', kart, cause: 'spin' });
+  }
   kart.invulnT = 1.7;
   kart.drifting = false; kart.driftCharge = 0; kart.driftTier = 0;
   kart.boostT = 0;

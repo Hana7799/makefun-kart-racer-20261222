@@ -1,9 +1,11 @@
 // render.js — draws the night market: ground, road with kerbs and lantern
-// strings, stalls and boats, the shortcut, item boxes, boost pads, karts with
+// strings, the gold/dark lantern gates of the Lantern Chain, stalls and
+// boats, both shortcuts, item boxes, boost pads, karts with
 // drivers and name tags, projectiles, particles and monsoon rain.
 // Everything is canvas shapes; there are no image files.
 
 import { TRACK_WIDTH, SAMPLES } from './tracks.js';
+import { gateState } from './chain.js';
 import { ITEMS } from './items.js';
 
 export function roundRect(ctx, x, y, w, h, r) {
@@ -129,26 +131,19 @@ function drawProp(ctx, prop, time) {
 
 function drawRoad(ctx, race, time) {
   const track = race.track;
-  const cut = track.shortcut;
-  // Shortcut: packed-earth chord with lantern posts and a painted sign.
+  // Shortcuts: packed-earth chords with a painted sign each. A player chain
+  // of 3+ lights them gold — the open golden shortcut.
+  const golden = (race.player.chain || 0) >= 3;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#6e5636'; ctx.lineWidth = cut.width + 22;
-  ctx.beginPath(); ctx.moveTo(cut.ax, cut.ay); ctx.lineTo(cut.bx, cut.by); ctx.stroke();
-  ctx.strokeStyle = '#8a6f45'; ctx.lineWidth = cut.width;
-  ctx.beginPath(); ctx.moveTo(cut.ax, cut.ay); ctx.lineTo(cut.bx, cut.by); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,233,176,0.85)'; ctx.lineWidth = 5; ctx.setLineDash([26, 30]);
-  ctx.beginPath(); ctx.moveTo(cut.ax, cut.ay); ctx.lineTo(cut.bx, cut.by); ctx.stroke();
-  ctx.setLineDash([]);
-  const mx = cut.ax + (cut.bx - cut.ax) * 0.36, my = cut.ay + (cut.by - cut.ay) * 0.36;
-  ctx.save();
-  ctx.translate(mx, my);
-  ctx.fillStyle = 'rgba(16,12,32,0.88)';
-  roundRect(ctx, -118, -21, 236, 42, 10); ctx.fill();
-  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; roundRect(ctx, -118, -21, 236, 42, 10); ctx.stroke();
-  ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 21px system-ui, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(`⚡ SHORTCUT · ${cut.label}`, 0, 1);
-  ctx.restore();
+  for (const cut of track.shortcuts) {
+    ctx.strokeStyle = golden ? '#8a6420' : '#6e5636'; ctx.lineWidth = cut.width + 22;
+    ctx.beginPath(); ctx.moveTo(cut.ax, cut.ay); ctx.lineTo(cut.bx, cut.by); ctx.stroke();
+    ctx.strokeStyle = golden ? '#c9962e' : '#8a6f45'; ctx.lineWidth = cut.width;
+    ctx.beginPath(); ctx.moveTo(cut.ax, cut.ay); ctx.lineTo(cut.bx, cut.by); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,233,176,0.85)'; ctx.lineWidth = 5; ctx.setLineDash([26, 30]);
+    ctx.beginPath(); ctx.moveTo(cut.ax, cut.ay); ctx.lineTo(cut.bx, cut.by); ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   // Kerbs: alternating painted blocks just outside the asphalt edge.
   for (const side of [-1, 1]) {
@@ -212,16 +207,77 @@ function drawRoad(ctx, race, time) {
     }
   }
 
-  // Shortcut sign again on top of the asphalt so it never hides under the road.
-  ctx.save();
-  ctx.translate(mx, my);
-  ctx.fillStyle = 'rgba(16,12,32,0.92)';
-  roundRect(ctx, -118, -21, 236, 42, 10); ctx.fill();
-  ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; roundRect(ctx, -118, -21, 236, 42, 10); ctx.stroke();
-  ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 21px system-ui, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(`⚡ SHORTCUT · ${cut.label}`, 0, 1);
-  ctx.restore();
+  // Shortcut signs again on top of the asphalt so they never hide under it.
+  for (const cut of track.shortcuts) {
+    const mx = cut.ax + (cut.bx - cut.ax) * 0.55, my = cut.ay + (cut.by - cut.ay) * 0.55;
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.fillStyle = 'rgba(16,12,32,0.92)';
+    roundRect(ctx, -132, -21, 264, 42, 10); ctx.fill();
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; roundRect(ctx, -132, -21, 264, 42, 10); ctx.stroke();
+    ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 19px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(`${golden ? '🏮 GOLDEN CUT' : '⚡ SHORTCUT'} · ${cut.label}`, 0, 1);
+    ctx.restore();
+  }
+}
+
+// The eight lantern gates: two big lanterns on posts over the road, a gold
+// band across the asphalt while the gate burns gold, grey and dim when dark.
+// Drift a gold gate to grow your chain; a dark gate breaks it (chain.js).
+function drawGates(ctx, race, time) {
+  for (const gate of race.track.gates) {
+    const { gold, flipsIn } = gateState(gate.idx, race.time);
+    const half = TRACK_WIDTH / 2 + 24;
+    const ax = gate.x + gate.nx * half, ay = gate.y + gate.ny * half;
+    const bx = gate.x - gate.nx * half, by = gate.y - gate.ny * half;
+    // Band across the road + arch line between the posts.
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = gold ? 'rgba(255,210,63,0.34)' : 'rgba(120,125,150,0.20)';
+    ctx.lineWidth = 30;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.strokeStyle = gold ? '#ffd23f' : 'rgba(150,155,180,0.75)';
+    ctx.lineWidth = gold ? 6 : 4;
+    if (!gold) ctx.setLineDash([12, 12]);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.setLineDash([]);
+    // Posts + big lanterns, gold and glowing or dark and grey.
+    for (const [px, py] of [[ax, ay], [bx, by]]) {
+      ctx.fillStyle = '#2a1e4a';
+      ctx.fillRect(px - 7, py - 7, 14, 14);
+      if (gold) {
+        const glow = 0.8 + Math.sin(time * 5 + gate.idx) * 0.2;
+        const grad = ctx.createRadialGradient(px, py, 2, px, py, 58);
+        grad.addColorStop(0, `rgba(255,210,63,${0.75 * glow})`);
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(px, py, 58, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = gold ? '#ffb43a' : '#565b73';
+      ctx.beginPath(); ctx.ellipse(px, py, 17, 23, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = gold ? '#fff3b0' : 'rgba(200,205,230,0.5)';
+      ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = 'rgba(90,40,0,0.55)'; ctx.lineWidth = 2;
+      for (const f of [-0.45, 0, 0.45]) {
+        ctx.beginPath(); ctx.ellipse(px, py, Math.abs(f) * 17 + 3, 23, 0, 0, 7); ctx.stroke();
+      }
+      ctx.fillStyle = gold ? '#7a3b12' : '#33364d';
+      ctx.fillRect(px - 7, py - 28, 14, 7); ctx.fillRect(px - 7, py + 21, 14, 7);
+    }
+    // Label pill at the gate centre, readable at thumbnail size.
+    const label = gold ? `🏮 GATE ${gate.idx + 1} · GOLD ${flipsIn.toFixed(0)}s`
+                       : `GATE ${gate.idx + 1} · DARK ${flipsIn.toFixed(0)}s`;
+    ctx.font = 'bold 17px system-ui, sans-serif';
+    const w = ctx.measureText(label).width + 26;
+    ctx.fillStyle = gold ? 'rgba(58,36,0,0.92)' : 'rgba(16,16,34,0.85)';
+    roundRect(ctx, gate.x - w / 2, gate.y - 17, w, 34, 10); ctx.fill();
+    ctx.strokeStyle = gold ? '#ffd23f' : 'rgba(150,155,180,0.8)';
+    ctx.lineWidth = 3;
+    roundRect(ctx, gate.x - w / 2, gate.y - 17, w, 34, 10); ctx.stroke();
+    ctx.fillStyle = gold ? '#ffd23f' : '#aab0cc';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, gate.x, gate.y + 1);
+  }
 }
 
 function drawBoostPads(ctx, race, time) {
@@ -349,9 +405,9 @@ export function drawKart(ctx, kart, time, scale = 1, showTag = true) {
   ctx.save();
   ctx.translate(kart.x, kart.y - 46 * scale);
   ctx.font = `bold ${14.5 * scale}px system-ui, sans-serif`;
-  const label = `${kart.position} ${kart.racer.name}`;
+  const label = `${kart.position} ${kart.racer.name}${kart.chain ? ` 🏮×${kart.chain}` : ''}`;
   const w = ctx.measureText(label).width + 16 * scale;
-  ctx.fillStyle = kart.isPlayer ? 'rgba(6,80,66,0.92)' : 'rgba(14,14,30,0.82)';
+  ctx.fillStyle = kart.chain >= 3 ? 'rgba(74,48,0,0.94)' : kart.isPlayer ? 'rgba(6,80,66,0.92)' : 'rgba(14,14,30,0.82)';
   roundRect(ctx, -w / 2, -11 * scale, w, 22 * scale, 7 * scale); ctx.fill();
   ctx.fillStyle = kart.racer.color;
   ctx.beginPath(); ctx.arc(-w / 2 + 10 * scale, 0, 5 * scale, 0, 7); ctx.fill();
@@ -457,6 +513,7 @@ export function drawWorld(ctx, race, camera, viewW, viewH, time) {
     }
   }
   drawRoad(ctx, race, time);
+  drawGates(ctx, race, time);
   drawBoostPads(ctx, race, time);
   drawItemBoxes(ctx, race, time);
   drawProjectilesAndDrops(ctx, race, time);
