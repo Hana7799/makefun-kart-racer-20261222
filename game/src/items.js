@@ -1,4 +1,4 @@
-// items.js — the six market items, the comeback-weighted item roll (racers at
+// items.js — the ten market items, the comeback-weighted item roll (racers at
 // the back draw the strong stuff), using an item, and the projectiles and
 // dropped peels travelling around the track afterwards.
 
@@ -11,23 +11,31 @@ export const ITEMS = {
   shield:  { id: 'shield',  name: 'STARFRUIT SHIELD', icon: '⭐', color: '#ffd23f', blurb: 'blocks the next hit' },
   rocket:  { id: 'rocket',  name: 'KETUPAT ROCKET',  icon: '🚀', color: '#4dd0e1', blurb: 'homes on the kart ahead' },
   squall:  { id: 'squall',  name: 'MONSOON SQUALL',  icon: '🌧', color: '#7986ff', blurb: 'rain slows everyone ahead' },
+  gong:    { id: 'gong',    name: 'GAMELAN GONG',    icon: '🔔', color: '#ffb43a', blurb: 'shocks nearby rivals' },
+  satay:   { id: 'satay',   name: 'SATAY SKEWERS',   icon: '🍢', color: '#ff8a5e', blurb: 'triple shot, spins once' },
+  wayang:  { id: 'wayang',  name: 'WAYANG WARP',     icon: '🎭', color: '#b06bff', blurb: 'swap with the kart ahead' },
+  firework:{ id: 'firework',name: 'FIREWORK FINALE', icon: '🎆', color: '#ff4d8d', blurb: '3 homing sparklers' },
 };
 export const ITEM_IDS = Object.keys(ITEMS);
 
 // Comeback table by race position: leaders get defence, the tail gets teeth.
 const ROLL_TABLE = [
-  ['durian', 'shield', 'chili', 'durian', 'shield'],                    // 1st
-  ['chili', 'coconut', 'durian', 'shield', 'chili'],                    // 2nd
-  ['chili', 'coconut', 'rocket', 'durian', 'shield'],                   // 3rd
-  ['coconut', 'rocket', 'chili', 'shield', 'coconut'],                  // 4th
-  ['rocket', 'chili', 'coconut', 'squall', 'rocket'],                   // 5th
-  ['rocket', 'squall', 'chili', 'rocket', 'coconut'],                   // 6th
-  ['squall', 'rocket', 'chili', 'squall', 'rocket'],                    // 7th
-  ['squall', 'rocket', 'chili', 'squall', 'chili'],                     // 8th
+  ['durian', 'shield', 'chili', 'gong', 'durian'],                      // 1st
+  ['chili', 'coconut', 'durian', 'shield', 'gong'],                     // 2nd
+  ['chili', 'coconut', 'satay', 'durian', 'shield'],                    // 3rd
+  ['coconut', 'satay', 'rocket', 'chili', 'gong'],                      // 4th
+  ['satay', 'rocket', 'chili', 'coconut', 'shield'],                    // 5th
+  ['rocket', 'satay', 'chili', 'wayang', 'coconut'],                    // 6th
+  ['rocket', 'chili', 'wayang', 'satay', 'firework'],                   // 7th
+  ['wayang', 'rocket', 'squall', 'chili', 'firework'],                  // 8th
+  ['squall', 'wayang', 'rocket', 'firework', 'chili'],                  // 9th
+  ['firework', 'squall', 'wayang', 'rocket', 'chili'],                  // 10th
+  ['squall', 'firework', 'wayang', 'chili', 'rocket'],                  // 11th
+  ['firework', 'squall', 'chili', 'wayang', 'firework'],                // 12th
 ];
 
 export function rollItem(position, rnd) {
-  const row = ROLL_TABLE[Math.max(0, Math.min(7, position - 1))];
+  const row = ROLL_TABLE[Math.max(0, Math.min(11, position - 1))];
   return row[Math.floor(rnd() * row.length)];
 }
 
@@ -65,6 +73,49 @@ export function useItem(kart, race) {
         spinKart(other, race.events, 'squall');
       }
     }
+  } else if (id === 'gong') {
+    // Gamelan shockwave: every rival close enough to hear it spins once.
+    race.shockwaves.push({ x: kart.x, y: kart.y, r: 36, life: 0.55, max: 0.55 });
+    for (const other of race.karts) {
+      if (other !== kart && !other.finished &&
+          Math.hypot(other.x - kart.x, other.y - kart.y) < 252) {
+        spinKart(other, race.events, 'gong');
+      }
+    }
+  } else if (id === 'satay') {
+    for (const spread of [-0.17, 0, 0.17]) {
+      const a = kart.angle + spread;
+      race.projectiles.push({
+        kind: 'satay', owner: kart, x: kart.x + fx * 30, y: kart.y + fy * 30,
+        vx: Math.cos(a) * 800 + kart.vx * 0.35, vy: Math.sin(a) * 800 + kart.vy * 0.35,
+        life: 2.4, target: null,
+      });
+    }
+  } else if (id === 'wayang') {
+    // Shadow-puppet swap: trade places with the kart directly ahead.
+    const ahead = race.karts
+      .filter((k) => k !== kart && !k.finished && k.total > kart.total)
+      .sort((a, b) => a.total - b.total)[0] || null;
+    if (ahead) {
+      for (const field of ['x', 'y', 'angle', 'vx', 'vy', 'index', 's', 'total', 'lap']) {
+        const tmp = kart[field]; kart[field] = ahead[field]; ahead[field] = tmp;
+      }
+      race.events.push({ type: 'warp', kart, other: ahead });
+    } else {
+      kart.boostT = Math.max(kart.boostT, 1.2);
+    }
+  } else if (id === 'firework') {
+    const targets = race.karts
+      .filter((k) => k !== kart && !k.finished && k.total > kart.total)
+      .sort((a, b) => a.total - b.total).slice(0, 3);
+    for (let i = 0; i < 3; i++) {
+      const a = kart.angle + (i - 1) * 0.22;
+      race.projectiles.push({
+        kind: 'firework', owner: kart, x: kart.x + fx * 30, y: kart.y + fy * 30,
+        vx: Math.cos(a) * 560, vy: Math.sin(a) * 560, life: 4.2,
+        target: targets[i] || targets[0] || null,
+      });
+    }
   }
   return true;
 }
@@ -72,17 +123,20 @@ export function useItem(kart, race) {
 export function stepProjectiles(race, dt) {
   for (const p of race.projectiles) {
     p.life -= dt;
-    if (p.kind === 'rocket' && p.target && !p.target.finished) {
+    if ((p.kind === 'rocket' || p.kind === 'firework') && p.target && !p.target.finished) {
       const want = Math.atan2(p.target.y - p.y, p.target.x - p.x);
       const now = Math.atan2(p.vy, p.vx);
       let turn = want - now;
       while (turn > Math.PI) turn -= 2 * Math.PI;
       while (turn < -Math.PI) turn += 2 * Math.PI;
       const speed = Math.min(880, Math.hypot(p.vx, p.vy) + 420 * dt);
-      const angle = now + Math.max(-2.6 * dt, Math.min(2.6 * dt, turn));
+      const turnRate = p.kind === 'firework' ? 3.4 : 2.6;
+      const angle = now + Math.max(-turnRate * dt, Math.min(turnRate * dt, turn));
       p.vx = Math.cos(angle) * speed; p.vy = Math.sin(angle) * speed;
       if (Math.random() < 0.75) {
-        race.particles.push({ x: p.x, y: p.y, vx: -p.vx * 0.12, vy: -p.vy * 0.12, life: 0.4, max: 0.4, r: 7, color: '#ffd23f', kind: 'spark' });
+        const color = p.kind === 'firework'
+          ? `hsl(${Math.floor(Math.random() * 360)} 95% 65%)` : '#ffd23f';
+        race.particles.push({ x: p.x, y: p.y, vx: -p.vx * 0.12, vy: -p.vy * 0.12, life: 0.4, max: 0.4, r: 7, color, kind: 'spark' });
       }
     }
     p.x += p.vx * dt; p.y += p.vy * dt;

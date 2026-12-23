@@ -1,4 +1,4 @@
-// karts.js — the eight racers and how a kart moves: throttle, steering with
+// karts.js — the twelve racers and how a kart moves: throttle, steering with
 // grip, drift that charges a boost, boost flames, and a hit that spins the
 // kart exactly once before it drives on.
 
@@ -13,6 +13,10 @@ export const RACERS = [
   { name: 'DEWI', driver: 'Dewi', color: '#b06bff', dark: '#6f35b8', skill: 0.945 },
   { name: 'AGUS', driver: 'Agus', color: '#ff5252', dark: '#b81e1e', skill: 0.935 },
   { name: 'MAYA', driver: 'Maya', color: '#7ee83f', dark: '#43940f', skill: 0.925 },
+  { name: 'RINA', driver: 'Rina', color: '#26c6da', dark: '#00838f', skill: 0.915 },
+  { name: 'EKO', driver: 'Eko', color: '#e040fb', dark: '#8e24aa', skill: 0.905 },
+  { name: 'TARI', driver: 'Tari', color: '#c0ca33', dark: '#827717', skill: 0.895 },
+  { name: 'GALIH', driver: 'Galih', color: '#a1887f', dark: '#5d4037', skill: 0.885 },
 ];
 
 export const LAPS = 3;

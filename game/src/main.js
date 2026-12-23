@@ -1,13 +1,14 @@
-// main.js — Pasar Malam Grand Prix: race state, keyboard/mouse input, the
-// fixed-step loop, lap and finish logic, event banners, screenshot staging
-// (?shot=cover|grid|item|podium) and a small test hook for playtesting.
+// main.js — Pasar Malam Grand Prix Cup: race state, keyboard/mouse input,
+// the fixed-step loop, lap and finish logic, the 5-race championship
+// (points, standings between races, champion), event banners, screenshot
+// staging (?shot=cover|grid|item|podium) and a test hook for playtesting.
 
 import { TRACKS, gridSlot, pointAt, seededRandom } from './tracks.js';
 import { RACERS, LAPS, makeKart, placeOnGrid, stepKart, collideKarts, rankKarts, forwardSpeed } from './karts.js';
 import { ITEMS, useItem, stepProjectiles, stepItemBoxes, stepBoostPads } from './items.js';
 import { aiInput, aiWantsItem } from './ai.js';
 import { drawWorld } from './render.js';
-import { drawRaceHud, drawCountdown, drawMenu, drawPodium, drawPause, formatTime } from './hud.js';
+import { drawRaceHud, drawCountdown, drawMenu, drawPodium, drawCupStandings, drawCupChampion, drawPause, formatTime } from './hud.js';
 import { initAudio, toggleMute, isMuted, sfx, updateAudio } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -16,14 +17,20 @@ const statusEl = document.getElementById('status');
 const params = new URLSearchParams(location.search);
 const shotMode = params.get('shot');
 
+// Championship points per finishing place, 1st..12th: every place pays.
+export const CUP_POINTS = [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+export const CUP_RACES = TRACKS.length;   // the cup visits every track once
+
 const race = {
   track: TRACKS[0], trackIndex: 0,
   karts: RACERS.map((racer, slot) => makeKart(racer, slot, slot === 0)),
   player: null, order: [],
-  phase: 'menu',           // menu | countdown | race | paused | podium
+  mode: 'single',          // single | cup
+  cup: null,               // {raceIndex, points[], lastRacePoints[], standings[], champion}
+  phase: 'menu',           // menu | countdown | race | paused | podium | standings | champion
   time: 0, countT: 0, banner: '', bannerT: 0,
-  projectiles: [], drops: [], particles: [], events: [],
-  squallT: 0, menuCards: [], startButton: null,
+  projectiles: [], drops: [], particles: [], events: [], shockwaves: [],
+  squallT: 0, menuCards: [], modeButtons: [], startButton: null,
   camera: { x: 0, y: 0, zoom: 0.92, shake: 0 },
   rnd: seededRandom(20261222),
 };
@@ -49,11 +56,12 @@ export function resetRace(trackIndex) {
   for (const row of race.track.itemRows) for (const box of row.boxes) box.taken = 0;
   race.karts.forEach((kart, slot) => {
     placeOnGrid(kart, gridSlot(race.track, slot));
-    kart.aiOffset = [-38, 30, -18, 44, -48, 14, 52, -28][slot];
+    kart.aiOffset = [-38, 30, -18, 44, -48, 14, 52, -28, 40, -54, 22, -12][slot];
     kart.aiItemT = 2.5 + slot * 0.7;
     kart.position = slot + 1;
   });
   race.projectiles = []; race.drops = []; race.particles = []; race.events = [];
+  race.shockwaves = [];
   race.time = 0; race.squallT = 0; race.banner = ''; race.bannerT = 0;
   race.order = rankKarts(race.karts);
   snapCameraToPlayer();
@@ -70,7 +78,69 @@ export function startCountdown() {
   race.phase = 'countdown';
   race.countT = 3.2;
   race.lastCount = 4;
-  announce(`${race.track.name} — ${LAPS} LAPS`);
+  announce(race.mode === 'cup' && race.cup
+    ? `🏆 CUP RACE ${race.cup.raceIndex + 1}/${CUP_RACES} — ${race.track.name}`
+    : `${race.track.name} — ${LAPS} LAPS`);
+}
+
+function newCup() {
+  return {
+    raceIndex: 0,
+    points: race.karts.map(() => 0),
+    lastRacePoints: race.karts.map(() => 0),
+    standings: [...race.karts],
+    champion: null,
+  };
+}
+
+function refreshCupStandings() {
+  race.cup.standings = [...race.karts].sort((a, b) =>
+    race.cup.points[b.slot] - race.cup.points[a.slot] || a.slot - b.slot);
+}
+
+// The one "go" action behind Enter / click on every non-race screen:
+// menu starts a single race or a fresh cup, podium reruns the track,
+// cup standings advance to the next track, champion returns to the menu.
+export function startRace() {
+  if (race.phase === 'standings' && race.cup) {
+    race.cup.raceIndex += 1;
+    race.trackIndex = race.cup.raceIndex;
+    startCountdown();
+  } else if (race.phase === 'champion') {
+    race.cup = null;
+    resetRace(race.trackIndex);
+    race.phase = 'menu';
+  } else if (race.phase === 'menu' && race.mode === 'cup') {
+    race.cup = newCup();
+    race.trackIndex = 0;
+    startCountdown();
+  } else {
+    startCountdown();
+  }
+}
+
+// Player crossed the line in a cup race: bank points for the whole field
+// by current order, then show standings — or crown the champion.
+function finishCupRace() {
+  const cup = race.cup;
+  race.order = rankKarts(race.karts);
+  race.order.forEach((kart, i) => {
+    cup.lastRacePoints[kart.slot] = CUP_POINTS[i];
+    cup.points[kart.slot] += CUP_POINTS[i];
+  });
+  refreshCupStandings();
+  if (cup.raceIndex >= CUP_RACES - 1) {
+    cup.champion = cup.standings[0];
+    race.phase = 'champion';
+    sfx.finish(cup.champion.isPlayer);
+    announce(cup.champion.isPlayer
+      ? '🏆 YOU WIN THE PASAR MALAM CUP!'
+      : `🏆 ${cup.champion.racer.name} WINS THE CUP!`, 4);
+  } else {
+    race.phase = 'standings';
+    sfx.finish(race.player.position === 1);
+    announce(`🏁 RACE ${cup.raceIndex + 1}/${CUP_RACES} DONE — +${cup.lastRacePoints[race.player.slot]} PTS`, 4);
+  }
 }
 
 function announce(text, seconds = 2.2) {
@@ -128,10 +198,20 @@ function handleEvents() {
       if (kart.isPlayer) sfx.useItem();
       if (event.item === 'squall') announce(`🌧 ${kart.racer.name} CALLED A MONSOON SQUALL!`);
       if (event.item === 'rocket' && !kart.isPlayer) announce(`🚀 ${kart.racer.name} FIRED A KETUPAT ROCKET!`);
+      if (event.item === 'gong') announce(`🔔 ${kart.racer.name} STRUCK THE GAMELAN GONG!`);
+      if (event.item === 'firework') announce(`🎆 ${kart.racer.name} LIT THE FIREWORK FINALE!`);
+      if (event.item === 'satay' && kart.isPlayer) announce('🍢 SATAY SKEWERS AWAY!');
+    } else if (event.type === 'warp') {
+      spawnParticles(kart, 'confetti');
+      spawnParticles(event.other, 'confetti');
+      announce(kart.isPlayer
+        ? `🎭 WAYANG WARP — YOU SWAPPED WITH ${event.other.racer.name}!`
+        : `🎭 ${kart.racer.name} WARPED PAST ${event.other.racer.name}!`);
+      if (kart.isPlayer || event.other.isPlayer) sfx.useItem();
     } else if (event.type === 'spin') {
       spawnParticles(kart, 'confetti');
       if (kart.isPlayer) { announce('💫 SPUN ONCE — GO GO GO!'); sfx.spin(); race.camera.shake = 9; }
-      else if (event.cause === 'rocket' || event.cause === 'coconut') announce(`💫 ${kart.racer.name} SPUN ONCE!`);
+      else if (['rocket', 'coconut', 'satay', 'firework', 'gong'].includes(event.cause)) announce(`💫 ${kart.racer.name} SPUN ONCE!`);
     } else if (event.type === 'shieldBlock') {
       if (kart.isPlayer) { announce('⭐ SHIELD BLOCKED THE HIT!'); sfx.shieldBlock(); }
     } else if (event.type === 'driftTier') {
@@ -163,9 +243,14 @@ function updateLapAndFinish(kart) {
     kart.finishTime = race.time;
     spawnParticles(kart, 'confetti');
     if (kart.isPlayer) {
-      race.phase = 'podium';
-      sfx.finish(kart.position === 1);
-      announce(kart.position === 1 ? '🏆 YOU CROSSED FIRST!' : `🏁 FINISHED ${kart.position}/8`, 4);
+      if (race.mode === 'cup' && race.cup) {
+        finishCupRace();
+      } else {
+        race.order = rankKarts(race.karts);
+        race.phase = 'podium';
+        sfx.finish(kart.position === 1);
+        announce(kart.position === 1 ? '🏆 YOU CROSSED FIRST!' : `🏁 FINISHED ${kart.position}/12`, 4);
+      }
     } else if (kart.position === 1) {
       announce(`🏁 ${kart.racer.name} CROSSED FIRST!`);
     }
@@ -215,6 +300,8 @@ export function stepRace(dt, inputOverride) {
   handleEvents();
   for (const p of race.particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; }
   race.particles = race.particles.filter((p) => p.life > 0);
+  for (const wave of race.shockwaves) { wave.life -= dt; wave.r += 640 * dt; }
+  race.shockwaves = race.shockwaves.filter((w) => w.life > 0);
 }
 
 function updateCamera(dt) {
@@ -260,6 +347,10 @@ function frame(now) {
     drawCountdown(ctx, race, viewW, viewH);
   } else if (race.phase === 'podium') {
     drawPodium(ctx, race, viewW, viewH, clock);
+  } else if (race.phase === 'standings') {
+    drawCupStandings(ctx, race, viewW, viewH, clock);
+  } else if (race.phase === 'champion') {
+    drawCupChampion(ctx, race, viewW, viewH, clock);
   } else {
     drawRaceHud(ctx, race, viewW, viewH, clock);
     if (race.phase === 'paused') drawPause(ctx, viewW, viewH);
@@ -275,17 +366,24 @@ window.addEventListener('keydown', (event) => {
   if (event.repeat) return;
   keys.add(key);
   if (key === 'enter') {
-    if (race.phase === 'menu' || race.phase === 'podium') startCountdown();
+    if (['menu', 'podium', 'standings', 'champion'].includes(race.phase)) startRace();
   } else if (key === 'e') {
     if (race.phase === 'race') useItem(race.player, race);
   } else if (key === 'p' || key === 'escape') {
     if (race.phase === 'race') race.phase = 'paused';
     else if (race.phase === 'paused') race.phase = 'race';
   } else if (key === 'r') {
-    if (race.phase !== 'menu') startCountdown();
+    if (['race', 'countdown', 'paused', 'podium'].includes(race.phase)) startCountdown();
   } else if (key === 'm') {
     announce(toggleMute() ? '🔇 MUTED' : '🔊 SOUND ON');
-  } else if (['1', '2', '3'].includes(key)) {
+  } else if (key === 'c') {
+    if (race.phase === 'menu') {
+      race.mode = race.mode === 'cup' ? 'single' : 'cup';
+      announce(race.mode === 'cup' ? '🏆 GRAND PRIX CUP — 5 RACES' : '🏁 SINGLE RACE');
+      sfx.click();
+    }
+  } else if (['1', '2', '3', '4', '5'].includes(key)) {
+    race.cup = null;
     resetRace(Number(key) - 1);
     race.phase = 'menu';
     announce(`🏮 ${race.track.name}`);
@@ -305,6 +403,13 @@ canvas.addEventListener('pointerdown', (event) => {
   initAudio();
   const x = event.clientX, y = event.clientY;
   if (race.phase === 'menu') {
+    for (const btn of race.modeButtons) {
+      if (btn && x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
+        race.mode = btn.mode;
+        sfx.click();
+        return;
+      }
+    }
     for (const card of race.menuCards) {
       if (card && x >= card.x && x <= card.x + card.w && y >= card.y && y <= card.y + card.h) {
         resetRace(card.trackIndex);
@@ -313,9 +418,9 @@ canvas.addEventListener('pointerdown', (event) => {
         return;
       }
     }
-    startCountdown();
-  } else if (race.phase === 'podium') {
-    startCountdown();
+    startRace();
+  } else if (['podium', 'standings', 'champion'].includes(race.phase)) {
+    startRace();
   } else if (race.phase === 'race') {
     useItem(race.player, race);
   }
@@ -323,7 +428,8 @@ canvas.addEventListener('pointerdown', (event) => {
 
 // --- screenshot staging ----------------------------------------------------
 // Real renders of the real game, posed at the moments the judge must see:
-// cover drift-boost battle, the grid, an item hit by the shortcut, podium.
+// cup finale drift battle on the new river track, the 12-kart grid, a
+// wayang warp by the shortcut, and the cup champion screen.
 function poseKart(kart, frac, lateral, speed) {
   const p = pointAt(race.track, frac, lateral);
   kart.x = p.x; kart.y = p.y; kart.angle = p.angle;
@@ -333,24 +439,36 @@ function poseKart(kart, frac, lateral, speed) {
   kart.total = kart.s + (kart.lap - 1) * race.track.length;
 }
 
+function stageCup(raceIndex, points) {
+  race.mode = 'cup';
+  race.cup = newCup();
+  race.cup.raceIndex = raceIndex;
+  race.cup.points = [...points];
+  refreshCupStandings();
+}
+
 function stageShot(name) {
-  resetRace(0);
   race.rnd = seededRandom(4242);
   if (name === 'grid') {
+    resetRace(3);                       // Benteng Bazaar, cup race 4
+    stageCup(3, [38, 41, 33, 29, 25, 21, 18, 15, 12, 9, 6, 4]);
     race.phase = 'countdown';
     race.countT = 1.6; race.lastCount = 2;
-    announce('LANTERN WHARF — 3 LAPS');
-    race.camera.zoom = 0.84;
-    race.camera.x = race.player.x - 110;
-    race.camera.y = race.player.y - 30;
+    announce('🏆 CUP RACE 4/5 — BENTENG BAZAAR');
+    race.camera.zoom = 0.62;
+    race.camera.x = race.player.x - Math.cos(race.player.angle) * 300;
+    race.camera.y = race.player.y - Math.sin(race.player.angle) * 300 - 150;
     return;
   }
-  race.phase = 'race';
   if (name === 'cover') {
+    resetRace(4);                       // Firework River, cup finale
+    stageCup(4, [41, 44, 36, 31, 27, 23, 19, 16, 13, 10, 7, 5]);
+    race.phase = 'race';
     race.time = 74.6;
     const poses = [
-      [0.365, -26, 512], [0.378, 38, 470], [0.352, 52, 452], [0.342, -58, 440],
-      [0.330, 8, 428], [0.318, -40, 415], [0.356, -66, 486], [0.306, 44, 402],
+      [0.322, -26, 512], [0.336, 38, 470], [0.330, -58, 455], [0.314, 52, 448],
+      [0.308, -64, 440], [0.300, 8, 432], [0.294, -40, 425], [0.288, 58, 418],
+      [0.282, -18, 410], [0.276, 34, 402], [0.270, -52, 395], [0.264, 16, 388],
     ];
     race.karts.forEach((kart, i) => {
       kart.lap = 2;
@@ -360,20 +478,28 @@ function stageShot(name) {
     const player = race.player;
     player.bestLap = 36.4;
     player.drifting = true; player.driftDir = 1; player.driftCharge = 1.62; player.driftTier = 2;
-    player.slip = 0.5; player.boostT = 0.9; player.item = 'rocket';
+    player.slip = 0.5; player.boostT = 0.9; player.item = 'firework';
     race.karts[1].item = 'coconut';
     race.karts[2].shieldT = 6;
-    race.karts[6].boostT = 0.8;
+    race.karts[5].boostT = 0.8;
+    // A gamelan gong just rang behind: ring + a rival spun once.
+    race.shockwaves.push({ x: race.karts[3].x, y: race.karts[3].y, r: 150, life: 0.42, max: 0.55 });
+    race.karts[4].spinT = 0.55; race.karts[4].spinCount = 1; race.karts[4].invulnT = 1.7;
     race.drops.push({ owner: race.karts[1], x: player.x + 150, y: player.y - 90, age: 3, life: 26 });
     for (let i = 0; i < 26; i++) { spawnParticles(player, 'smoke'); spawnParticles(player, 'spark'); }
     for (const p of race.particles) { p.x -= Math.random() * 130; p.y += (Math.random() - 0.5) * 60; }
-    announce('🔥 FLAME DRIFT BOOST — LAP 2/3, CHASING SARI!');
+    for (let i = 0; i < 18; i++) spawnParticles(race.karts[4], 'confetti');
+    announce('🏆 CUP RACE 5/5 — FIREWORK FINALE READY!');
     race.bannerT = 3;
   } else if (name === 'item') {
+    resetRace(1);                       // Spice Rooftops, cup race 2
+    stageCup(1, [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    race.phase = 'race';
     race.time = 118.3;
     const poses = [
-      [0.295, 6, 438], [0.308, -34, 402], [0.282, 48, 420], [0.270, -52, 405],
-      [0.258, 18, 390], [0.246, -20, 378], [0.322, 30, 455], [0.234, 40, 365],
+      [0.245, 6, 438], [0.261, -34, 420], [0.255, 48, 428], [0.235, -52, 412],
+      [0.227, 18, 400], [0.219, -20, 390], [0.273, 30, 445], [0.211, 40, 380],
+      [0.203, -44, 372], [0.195, 22, 364], [0.187, -16, 356], [0.179, 38, 348],
     ];
     race.karts.forEach((kart, i) => {
       kart.lap = 2;
@@ -382,44 +508,51 @@ function stageShot(name) {
     });
     const player = race.player;
     player.bestLap = 35.9;
-    player.item = 'squall';
+    player.item = 'wayang';
     const victim = race.karts[1];
     victim.spinT = 0.55; victim.spinCount = 1; victim.invulnT = 1.7;
     race.karts[2].shieldT = 5;
-    race.projectiles.push({
-      kind: 'rocket', owner: player,
-      x: player.x + Math.cos(player.angle) * 120, y: player.y + Math.sin(player.angle) * 120 - 26,
-      vx: Math.cos(player.angle) * 800, vy: Math.sin(player.angle) * 800, life: 3, target: race.karts[6],
-    });
+    // Satay skewers in flight, warp confetti on player + kart ahead.
+    for (const spread of [-0.17, 0, 0.17]) {
+      const a = player.angle + spread;
+      race.projectiles.push({
+        kind: 'satay', owner: player,
+        x: player.x + Math.cos(a) * 175, y: player.y + Math.sin(a) * 175,
+        vx: Math.cos(a) * 800, vy: Math.sin(a) * 800, life: 2.4, target: null,
+      });
+    }
     race.drops.push({ owner: player, x: player.x - 120, y: player.y + 70, age: 4, life: 26 });
     for (let i = 0; i < 22; i++) spawnParticles(victim, 'confetti');
-    announce('💫 SARI SPUN ONCE — ⚡ FISH-MARKET CUT AHEAD!');
+    for (let i = 0; i < 16; i++) { spawnParticles(player, 'confetti'); spawnParticles(race.karts[6], 'confetti'); }
+    announce('🎭 WAYANG WARP — ⚡ CHILI-ROOF CUT AHEAD!');
     race.bannerT = 3;
   } else if (name === 'podium') {
+    resetRace(4);
+    stageCup(4, [57, 54, 48, 44, 40, 36, 32, 28, 24, 20, 15, 12]);
+    race.cup.lastRacePoints = [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+    race.cup.champion = race.player;
     race.time = 112.4;
-    const times = [112.4, 114.9, 116.2, 118.7, 121.3, 124.0, 127.8, 131.5];
     race.karts.forEach((kart, i) => {
       kart.lap = 3;
-      poseKart(kart, 0.012 - i * 0.004, (i % 3 - 1) * 46, 300);
-      kart.total = LAPS * race.track.length + (8 - i) * 40;
-      kart.finished = i < 6;
-      kart.finishTime = i < 6 ? times[i] : 0;
+      poseKart(kart, 0.012 - i * 0.003, (i % 3 - 1) * 46, 300);
+      kart.total = LAPS * race.track.length + (12 - i) * 40;
+      kart.finished = true;
+      kart.finishTime = 112.4 + i * 2.3;
     });
     race.player.bestLap = 35.9;
-    race.phase = 'podium';
-    announce('🏆 YOU CROSSED FIRST!', 4);
+    race.phase = 'champion';
+    announce('🏆 YOU WIN THE PASAR MALAM CUP!', 4);
   }
-  race.order = rankKarts(race.karts);
-  if (name === 'podium') {
-    // Player staged as the winner for the results screen.
-    race.order = [...race.karts];
-    race.karts.forEach((kart, i) => { kart.position = i + 1; });
-    race.player.position = 1;
-    race.player.finished = true;
-    race.player.finishTime = 112.4;
-  }
+  race.order = name === 'podium' ? [...race.cup.standings] : rankKarts(race.karts);
+  race.karts.forEach((kart) => { kart.position = race.order.indexOf(kart) + 1; });
   snapCameraToPlayer();
   race.camera.zoom = 0.95;
+  if (name === 'cover' || name === 'item') {
+    // Look a little ahead of the player so the pack sits below the banner.
+    race.camera.x += Math.cos(race.player.angle) * 85;
+    race.camera.y += Math.sin(race.player.angle) * 85;
+    race.camera.zoom = 0.9;
+  }
 }
 
 resetRace(0);
@@ -430,9 +563,12 @@ requestAnimationFrame(frame);
 // Playtest hook: lets a headless driver step the real simulation and read
 // real state. Harmless in normal play.
 window.__game = {
-  race, TRACKS, ITEMS, LAPS,
+  race, TRACKS, ITEMS, LAPS, CUP_POINTS, CUP_RACES,
   start: () => startCountdown(),
-  selectTrack: (i) => { resetRace(i); race.phase = 'menu'; },
+  startRace: () => startRace(),
+  setMode: (mode) => { race.mode = mode; },
+  startCup: () => { race.mode = 'cup'; race.phase = 'menu'; startRace(); },
+  selectTrack: (i) => { race.cup = null; resetRace(i); race.phase = 'menu'; },
   step: (seconds, input) => {
     const steps = Math.round(seconds * 60);
     for (let i = 0; i < steps; i++) stepRace(1 / 60, input);
@@ -441,7 +577,15 @@ window.__game = {
   useItem: () => useItem(race.player, race),
   posePlayer: (frac, lateral) => poseKart(race.player, frac, lateral || 0, 0),
   state: () => ({
-    phase: race.phase, time: race.time, track: race.track.name,
+    phase: race.phase, time: race.time, track: race.track.name, mode: race.mode,
+    cup: race.cup ? {
+      raceIndex: race.cup.raceIndex,
+      points: [...race.cup.points],
+      lastRacePoints: [...race.cup.lastRacePoints],
+      standings: race.cup.standings.map((k) => k.racer.name),
+      champion: race.cup.champion ? race.cup.champion.racer.name : null,
+    } : null,
+    shockwaves: race.shockwaves.length,
     player: {
       x: race.player.x, y: race.player.y, angle: race.player.angle,
       speed: forwardSpeed(race.player), lap: race.player.lap,

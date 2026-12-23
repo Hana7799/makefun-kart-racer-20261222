@@ -395,6 +395,26 @@ function drawProjectilesAndDrops(ctx, race, time) {
       ctx.beginPath(); ctx.moveTo(-6, -10); ctx.lineTo(-6, 10); ctx.moveTo(5, -10); ctx.lineTo(5, 10); ctx.stroke();
       ctx.fillStyle = '#e8452c';
       ctx.beginPath(); ctx.moveTo(16, -8); ctx.lineTo(28, 0); ctx.lineTo(16, 8); ctx.fill();
+    } else if (p.kind === 'firework') {
+      ctx.fillStyle = '#ff4d8d';
+      ctx.beginPath(); ctx.moveTo(-12, -5); ctx.lineTo(-26 - Math.sin(time * 46) * 8, 0); ctx.lineTo(-12, 5); ctx.fill();
+      ctx.fillStyle = '#ffd23f'; roundRect(ctx, -13, -8, 26, 16, 6); ctx.fill();
+      ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(-4, -8); ctx.lineTo(-4, 8); ctx.moveTo(4, -8); ctx.lineTo(4, 8); ctx.stroke();
+      ctx.fillStyle = '#ff4d8d';
+      ctx.beginPath(); ctx.moveTo(13, -7); ctx.lineTo(24, 0); ctx.lineTo(13, 7); ctx.fill();
+      ctx.font = '14px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('✦', 0, -14);
+    } else if (p.kind === 'satay') {
+      ctx.strokeStyle = '#d9b380'; ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(-32, 0); ctx.lineTo(32, 0); ctx.stroke();
+      for (const ox of [-11, 2, 15]) {
+        ctx.fillStyle = '#a85b2a';
+        roundRect(ctx, ox - 8, -11, 16, 22, 5); ctx.fill();
+        ctx.fillStyle = '#c97b3f'; ctx.fillRect(ox - 8, -11, 16, 7);
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(-34, 0); ctx.lineTo(-54, 0); ctx.stroke();
     } else {
       ctx.fillStyle = '#8a5a33'; ctx.beginPath(); ctx.arc(0, 0, 14, 0, 7); ctx.fill();
       ctx.fillStyle = '#5d3a1e';
@@ -440,6 +460,16 @@ export function drawWorld(ctx, race, camera, viewW, viewH, time) {
   drawBoostPads(ctx, race, time);
   drawItemBoxes(ctx, race, time);
   drawProjectilesAndDrops(ctx, race, time);
+  // Gamelan gong shockwaves: expanding golden rings.
+  for (const wave of race.shockwaves || []) {
+    const f = Math.max(0, wave.life / wave.max);
+    ctx.strokeStyle = `rgba(255,180,58,${0.85 * f})`; ctx.lineWidth = 9 * f + 2;
+    ctx.beginPath(); ctx.arc(wave.x, wave.y, wave.r, 0, 7); ctx.stroke();
+    ctx.strokeStyle = `rgba(255,233,176,${0.6 * f})`; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(wave.x, wave.y, wave.r * 0.72, 0, 7); ctx.stroke();
+    ctx.font = '30px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('🔔', wave.x, wave.y - wave.r - 8);
+  }
   const sorted = [...race.karts].sort((a, b) => a.y - b.y);
   for (const kart of sorted) drawKart(ctx, kart, time);
   drawParticles(ctx, race);

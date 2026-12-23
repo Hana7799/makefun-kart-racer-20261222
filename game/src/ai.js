@@ -77,11 +77,19 @@ export function aiWantsItem(kart, race, dt) {
   kart.aiItemT -= dt;
   if (kart.aiItemT > 0) return false;
   kart.aiItemT = 1.6 + (kart.slot % 3);
-  if (kart.item === 'coconut' || kart.item === 'rocket') {
+  if (kart.item === 'coconut' || kart.item === 'rocket' ||
+      kart.item === 'satay' || kart.item === 'firework') {
     return race.karts.some((k) => k !== kart && k.total > kart.total && k.total - kart.total < 900);
   }
   if (kart.item === 'durian') {
     return race.karts.some((k) => k !== kart && kart.total - k.total > 0 && kart.total - k.total < 700);
+  }
+  if (kart.item === 'gong') {
+    return race.karts.some((k) => k !== kart &&
+      Math.hypot(k.x - kart.x, k.y - kart.y) < 230);
+  }
+  if (kart.item === 'wayang') {
+    return race.karts.some((k) => k !== kart && k.total > kart.total && k.total - kart.total < 1600);
   }
   return true;
 }

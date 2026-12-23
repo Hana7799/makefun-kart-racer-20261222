@@ -1,4 +1,4 @@
-// tracks.js — the three night-market circuits: centreline splines, shortcuts,
+// tracks.js — the five night-market circuits: centreline splines, shortcuts,
 // item-box rows, boost pads and the seeded street dressing around each track.
 // One job: describe where the road is. Karts, items and drawing live elsewhere.
 
@@ -153,6 +153,24 @@ export const TRACKS = [
     points: [[0, -700], [700, -640], [1020, -200], [820, 300], [380, 420], [520, 820], [-40, 900], [-560, 760], [-520, 300], [-900, 60], [-860, -420], [-420, -700]],
     cut: [0.42, 0.545], cutLabel: 'BARGE-GAP CUT',
     itemRows: [0.12, 0.40, 0.66, 0.88], pads: [0.06, 0.29, 0.55, 0.78, 0.96],
+  }),
+  buildTrack({
+    id: 'benteng', name: 'BENTENG BAZAAR', seed: 4417,
+    tagline: 'Fortress walls, rampart hairpins, amber stalls',
+    ground: '#3d2b1a', groundAlt: '#48341f', road: '#4a4238', kerbA: '#ffb43a', kerbB: '#7a3b12',
+    accent: '#ffcf3f', propKinds: ['stall', 'lantern', 'crate', 'umbrella', 'kite'],
+    points: [[0, -780], [640, -740], [940, -420], [760, -80], [980, 320], [760, 700], [240, 780], [-60, 460], [-560, 700], [-920, 420], [-840, -120], [-980, -520], [-520, -800]],
+    cut: [0.235, 0.355], cutLabel: 'RAMPART CUT',
+    itemRows: [0.09, 0.36, 0.60, 0.85], pads: [0.04, 0.26, 0.50, 0.72, 0.94],
+  }),
+  buildTrack({
+    id: 'river', name: 'FIREWORK RIVER', seed: 5521,
+    tagline: 'Moonlit S-bends under a sky of sparklers',
+    ground: '#141b3d', groundAlt: '#1a2349', road: '#3d3a55', kerbA: '#ff4d8d', kerbB: '#f6ead2',
+    accent: '#ff4d8d', propKinds: ['boat', 'lantern', 'kite', 'umbrella', 'stall'],
+    points: [[-200, -820], [480, -860], [920, -560], [980, -80], [620, 240], [860, 640], [340, 880], [-300, 800], [-640, 420], [-380, 80], [-820, -180], [-900, -620], [-620, -860]],
+    cut: [0.30, 0.42], cutLabel: 'SPARKLER CUT',
+    itemRows: [0.11, 0.39, 0.64, 0.87], pads: [0.05, 0.28, 0.53, 0.76, 0.95],
   }),
 ];
 
