@@ -1,6 +1,6 @@
 [
-  { "name": "1-cover-drift-boost.jpg", "query": "?shot=cover" },
-  { "name": "2-grid-countdown.jpg", "query": "?shot=grid" },
-  { "name": "3-item-hit-shortcut.jpg", "query": "?shot=item" },
-  { "name": "4-finish-podium.jpg", "query": "?shot=podium" }
+  { "name": "1-cover-cup-finale.jpg", "query": "?shot=cover" },
+  { "name": "2-grid-12karts-cup.jpg", "query": "?shot=grid" },
+  { "name": "3-item-warp-shortcut.jpg", "query": "?shot=item" },
+  { "name": "4-cup-champion.jpg", "query": "?shot=podium" }
 ]
